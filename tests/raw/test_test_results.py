@@ -32,6 +32,7 @@ from pyado.raw import (
     iter_test_results,
     iter_test_run_attachments,
     list_build_test_runs,
+    list_project_test_runs,
     list_test_results,
     make_attachment_request,
     patch_test_results,
@@ -124,6 +125,34 @@ class TestRunCalls:
             return_value=_make_mock_response({"value": []}),
         ):
             assert list(iter_build_test_runs(api_call, 1)) == []
+
+
+class TestProjectRuns:
+    @staticmethod
+    def test_project_runs_filters(api_call: ApiCall) -> None:
+        with patch.object(
+            requests.Session,
+            "request",
+            return_value=_make_mock_response(
+                {"value": [{"id": 3, "name": "r", "state": "Completed"}]}
+            ),
+        ) as req:
+            runs = list_project_test_runs(api_call, top=5, state=RunState.COMPLETED)
+        params = req.call_args.kwargs["params"]
+        assert params["$top"] == 5
+        assert params["state"] == "Completed"
+        assert "buildUri" not in params
+        assert [r.id for r in runs] == [3]
+
+    @staticmethod
+    def test_project_runs_no_filters(api_call: ApiCall) -> None:
+        with patch.object(
+            requests.Session,
+            "request",
+            return_value=_make_mock_response({"value": []}),
+        ) as req:
+            assert list_project_test_runs(api_call) == []
+        assert "$top" not in req.call_args.kwargs["params"]
 
 
 class TestUnknownRunState:

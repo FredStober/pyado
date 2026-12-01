@@ -1,342 +1,312 @@
-# Implementation plan
+# Next steps
 
+State: 2331 unit tests pass at 100 % branch coverage, `ruff`, `mypy` and `ty`
+are clean, the Sphinx build is quiet.  **Nothing is committed.**
 
-## API inconsistencies
+Everything the feature work needed has been built and removed from this file.
+This file now holds the result of a **full code review** (six read-only
+reviewers: raw/pipelines+core, the rest of raw, oop/pipelines, the rest of
+oop, the test suite, docs and public API).  A review report is a claim, not a
+fact, so each finding carries a status:
 
-These are known inconsistencies in the current API surface that should be
-fixed before the OOP layer is considered stable.
+* **Confirmed** - reproduced here with a small script or by reading the code.
+* **From the report** - read in the code by the reviewer, not re-checked here.
+* **Needs ADO** - depends on server behaviour that cannot be checked offline;
+  verify against a live organisation (or the REST docs) before changing code.
 
-### Timeline session: bugs and wrong documentation
+The test organisation has **no Test Plans licence**, so nothing involving test
+plan writes can be verified live (see section 6).
 
-Found by probing a live organisation (`experiments/probe_all.py`; evidence and
-the measurements are in `experiments/ADO_TIMELINE_API.md`, section numbers
-below refer to it).  Ordered by risk.
+---
 
-Status legend: **DONE** = changed in code or docs; **PARTLY** = only part of the
-item is done (the text says which); **OPEN** = nothing done.  `ruff`, `mypy` and
-`ty` pass on `src/` and `tests/`; **the new and changed tests have not been run
-yet** (pytest was deliberately not executed), so every DONE below means
-"written and type-checked", not "verified by a test run".
+## 0. Commit first
 
-**Code**
+Run `uv run prek run -a`, then commit in these pieces: pipeline lifecycle;
+build helpers (previous attempts, `force_cancel`, plan timelines, default icon,
+`refresh_native`); new API areas (`ApiCall.with_host`, test plans, releases,
+audit log and their OOP wrappers); environments, `WorkItem.delete(destroy=)`
+and the `WorkItem.link_*` cache fix; test and doc changes.
 
-1. **`TimelineSession.record_id` ignores the parent** (12.3 G1, confirmed live).
-   `create_task("Run", under=job1)` and then `create_task("Run", under=job2)`
-   derive the *same* id, so ADO upserts one record: it keeps the first parent
-   and nothing appears under `job2`.  `key` defaults to `name`, so the default
-   is the trap.  Fix: include the parent id in the uuid5 input
-   (`f"{build_id}/{parent_id}/{key}#{attempt}"`), or require an explicit key
-   when the name is not unique under the parent; add a test with two parents.
-   Note that changing the derivation changes existing ids, so a stateless
-   writer that restarts across the upgrade re-creates its records.
-   **Status: DONE for the default key.**  `create_job` / `create_task` now
-   default the key to `f"{parent_id}/{name}"`, so the same name under two
-   parents is two records, and existing explicit keys keep their ids.  An
-   explicit key is still the whole identity, which `record_id`'s docstring
-   warns about.  `record_id()` itself still ignores the parent (it only maps a
-   key to an id).  Consequence: a writer that relied on the old default (the
-   name alone) creates new records after the upgrade.  Tests: `TestIdPitfalls`.
-2. **The id has no job attempt** (G2).  After a stage or job retry the old job
-   id leaves the root timeline; a key that does not change re-attaches to a
-   record parented under the dead job.  Measured: records written into
-   attempt 1 move into the attempt-1 sub-timeline and are not drawn; writing
-   the same ids again under the new job creates records under the new job.
-   Fix: document that the key must contain `SYSTEM_JOBATTEMPT`, or offer
-   `TimelineSession.for_attempt(n)` that mixes it in.
-   **Status: PARTLY.**  Documented as a pitfall in `record_id`, `create_*`, the
-   class docstring and `AGENT.md` / `usage.md` (put `SYSTEM_JOBATTEMPT` into
-   the key; the sub-timeline of the earlier attempt can now be read, item 7).
-   Not done: `for_attempt(n)` or an automatic attempt in the id, and no test
-   with a retry between two sessions.  Note that the default key now contains
-   the parent id, and a retry gives the job a new id, so default-key records
-   follow the new job; only explicit keys still hit the trap.
-3. **`JobEventResult` has no `skipped`** (`raw/pipelines/pipeline.py`).
-   `TaskCompleted` with `skipped` returns 204 and completes the task as
-   `skipped` with the job `succeeded` (the pipeline continues).  Add
-   `SKIPPED = "skipped"` and let `TimelineSession.complete` take a result
-   instead of `succeeded: bool`.
-   **Status: DONE.**  `JobEventResult.SKIPPED` added;
-   `TimelineSession.complete(step, result=...)` takes it (`succeeded` stays for
-   compatibility and is ignored when `result` is given).  The enum and
-   `post_job_event` docstrings describe the three outcomes.
-4. **`_create` hard-codes `ref_name="CmdLine1"`, no `order`** (G4).  Every
-   created record is green and unordered.  The portal reads colour from the
-   `refName`: a name starting with `JobExtension` (exact case) or no name
-   gives grey (`system-task`), anything else green (`success`).  Proposed
-   `Icon` enum, `icon=` / `ref_name=` / `order=` parameters and `set_icon`
-   are in section 12.5.  Measured constants: `order` `0` or negative sorts
-   first, `2147483646` last, `null` lands between `1` and `2`.
-   **Status: DONE.**  `StatusIcon` (`COLOURED` / `GREY`), `RecordOrder` (`FIRST`,
-   `LAST`), `icon=` and `order=` on `create_job` / `create_task`; `icon` also
-   accepts any `refName` string.  `set_icon()` was **removed**: ADO ignores a changed
-   `refName` (measured), so the colour is a creation-time choice.  The colour rule is
-   documented as measured, with the open caveat that for a *running* Job only a
-   missing `refName` made it grey and the stage-card colour of a dynamic Job was
-   not measured.  Not done from section 12.5 of the experiments document:
-   `Icon.of()` and a session-wide default icon.
-5. **`_check_new_id` is dead code and misses native records** (G3).  It runs
-   only outside `batch()`, needs a full timeline GET per create, can fire only
-   on a uuid5 collision, and its "native" test (`task` or `identifier` set)
-   misses `Initialize job` / `Finalize Job`.  Remove it, or replace it by one
-   cached timeline read per session.
-   **Status: DONE (kept, not removed).**  The guard now reads the timeline once
-   per session (cached) and treats a record with a task definition, an
-   `identifier` or a `worker_name` as native.  It still fires only for an id
-   that collides with a native record, which the default derivation never
-   produces, so it is a safety net.  Records that appear after the first read
-   are not in the cached set.
-6. **`append_log` reads the whole timeline before every append** (G3).  Cache
-   the log id per record after the first lookup.
-   **Status: DONE.**  The log id is cached per record; the first append reads
-   the timeline, later ones do not.  `attach_log` fills the cache.
-7. **No sub-timeline reader** (G5).  `raw.iter_timeline_records` always
-   appends `timeline`, so the recipe `build_call.build_call("timeline", id)`
-   requests `.../timeline/{id}/timeline`.  Add a `timeline_id` argument.
-   Needed because retried attempts live only in sub-timelines (8.3).
-   **Status: DONE.**  `raw.iter_timeline_records(call, timeline_id=None)` and
-   `list_timeline_records(call, timeline_id=None)`.  Not done: a
-   `Build`-level helper that follows `previous_attempts`, and a
-   `TimelineSession` method to read or write a sub-timeline.
-8. **One unknown record type makes every read fail** (G6).  `BuildRecordType`
-   has no catch-all and `BuildLogInfo`, `BuildAttemptInfo`, `BuildIssue`,
-   `TimelineReference` are `extra="forbid"`, so a single injected
-   `type="X"` makes `list_timeline_records`, `resolve_task`, `find`,
-   `native_phase` and `append_log` raise for the whole build.  Add an
-   `OTHER` member with a lenient parser and relax the nested models to
-   `extra="ignore"`.
-   **Status: DONE.**  `BuildRecordType.OTHER` with a `_missing_` hook (the
-   original string is not kept), and `BuildLogInfo`, `BuildRecordTypeInfo`,
-   `BuildAttemptInfo`, `TimelineReference` ignore extra fields.  `BuildIssue`
-   stays `forbid` on purpose: it is also the model `report_issues` sends, and
-   the server never returns an unknown issue type (it stores it as `error`).
-9. **`TimelineSession` must refuse to create a `Stage` record** (7.9).  A
-   dynamic `Stage` record, in any state, makes the build's results page show
-   "Build not found" and it stays broken after the build ends.  The public API
-   only creates Jobs and Tasks today, but `raw.patch_timeline_records` and
-   `_RecordWrite.type_name` accept it.  **Done**: `_RecordWrite` and the oop
-   `update_timeline_records` raise; the raw `patch_timeline_records` only
-   documents the hazard (it is a thin transport and may patch a native Stage).
-   **Status: DONE.**  `_RecordWrite` rejects `Stage`, and
-   `raw.patch_timeline_records` raises `AzureDevOpsSessionError` for a payload
-   that contains one; the warning is in the `BuildRecordType` docstring.
-10. **`create_job` allows `state=COMPLETED`** (G4c).  A completed Job under a
-    native Phase is drawn as a task-like row and is not listed as a job; and
-    `create_task(under=<Task>)` allows any depth although only two levels are
-    drawn (the 3rd and 4th are stored, not shown).  Warn or refuse.
+---
 
-    **Status: DONE (warn, not refuse).**  `create_job(state=COMPLETED)` and a
-    task whose parent is already a task of a task issue a `UserWarning`; the
-    records are still written.
-**Documentation and docstrings**
+## 1. Data-loss and safety risks in the live test suite (fix first)
 
-11. **"Raise the *agentless* job's `timeoutInMinutes`" is not what was
-    measured** (`docs/AGENT.md:408`, `docs/usage.md:2121`,
-    `timeline_session.py` lines 739-740 and 757).  Every token that was
-    decoded belonged to an *agent* job (expiry = that job's timeout + 15 min,
-    seven jobs, 1-60 min); an agentless job runs no script, so its own token
-    was never read and which job's timeout governs a token used against an
-    agentless task is untested.  Reword to: "the token expires at the issuing
-    job's `timeoutInMinutes` + 15 min (measured on agent jobs)".
-    **Status: DONE.**  Reworded in `AGENT.md`, `usage.md`, the module and
-    `complete()` docstrings and the expiry error message: the measured rule is
-    for the issuing (agent) job, and the agentless case is stated as not
-    measured.
-12. **"Records left in progress end as the job's result"**
-    (`docs/AGENT.md:1362`) is wrong: they take the **build's** result when
-    the build ends (`inProgress` becomes `completed` with the build's result,
-    `pending` becomes `abandoned`).  Measured with a record under a succeeded
-    job in a failed build: it ended `failed`.
-    **Status: DONE.**  `AGENT.md` quirk 16, the class and `complete()`
-    docstrings and `usage.md` now say the build's result.
-13. **`report_issues` docstring** (`timeline_session.py:613`) says an empty
-    list is ignored.  True for native and completed records; a dynamic record
-    that is still `inProgress` is cleared by `[]`.  Also: issues of an unknown
-    `type` are stored as `error` but appear in neither summary tab.
-    **Status: DONE.**  The docstring now covers `[]` (clears only an
-    `inProgress` virtual record), the non-recomputed counts and the unknown
-    issue type that shows in neither tab.
-14. **Removed API still documented**: `Build.get_distributed_task_session`,
-    `Build.iter_stages`, `DistributedTaskSession`, `BuildStage` were removed in
-    `8ddec85` (2026-06-11) and replaced by `TimelineSession`; they are still in
-    `docs/usage.md` (lines 606 and 633), `docs/quick_reference.md` (339, 344)
-    and `docs/AGENT.md` (325).
-    **Status: DONE.**  Removed from `usage.md`, `quick_reference.md`,
-    `AGENT.md`, `README.md` and one `build.py` docstring (it still named
-    `BuildJob` / `BuildStage`).
-15. **`JobEventResult` doc and the `complete()` docstring**: state that
-    `TaskCompleted` resolves `taskId` too (a fabricated `taskId` with a real
-    `jobId` returns 404 `No job found with identifier ...`), that an unknown
-    event name is a silent 204, and that `skipped` is accepted.
-    **Status: DONE.**  In `post_job_event`, `JobEventResult` and `complete()`.
-16. **Add the portal facts users hit**: a dynamic Job is drawn (and listed on
-    the stage card and in the Jobs tab) only under a native Phase; Task
-    nesting is drawn two levels deep; `TaskCompleted` does not close child
-    records; a PAT cannot complete an agentless task (HTTP 500) but can write
-    records, feed and logs.
+These tests change data they did not create.  Several leak on every run.
 
-    **Status: DONE.**  In `patch_timeline_records`, `post_job_logs`, the
-    `TimelineSession` class docstring, `AGENT.md` quirk 24 and `usage.md`.
-**Tests to add**
+| # | Where | Problem | Fix |
+|---|---|---|---|
+| 1 | `integration/raw/test_identity.py` (`test_graph_membership_and_entitlement_write`) | **Confirmed** it uses `users[0]` / `groups[0]`, calls `put_graph_membership` then `delete_graph_membership` without checking the membership existed, and `post_user_entitlement` for a real user without reverting.  No `finally`. | Drop the write path, or create a throwaway user/group. |
+| 2 | `integration/raw/test_onpremise_pipeline.py` `_wait_for_and_approve` (also `test_agentless_task.py`) | Approves the first *new* pending approval in the whole project; runs of `onpremise` are never cancelled on failure. | Filter approvals by the triggered build id; cancel in `finally`. |
+| 3 | `integration/raw/test_pipeline_write.py`, `integration/oop/test_pipeline_write.py` | **Confirmed** they trigger `pipelines[0]` / `defs[0]` (whatever comes first, possibly a deploy pipeline), call `retry()`, and `authorize_resource` permanently; the first triggered run is never cancelled. | Use a dedicated throwaway pipeline like `test_pipeline_lifecycle`. |
+| 4 | `integration/oop/test_pipeline_lifecycle.py` | **Confirmed** `finally` calls `pipeline.delete()` even when the build did not reach `completed`; that is the 16-85 minute stuck-build case the docstring warns about. | Delete the definition only when the build is `COMPLETED`; otherwise report the leftover. |
+| 5 | `integration/raw/conftest.py` `_exercise_build_tags` (fixture `builds_read`) | A "read" fixture writes tags to `builds[0]` and deliberately leaves `pyado-smoke-c-*` on it. | Tag a build the test created, or drop. |
+| 6 | `integration/raw/test_pull_request_write.py`, `integration/oop/test_repository_write.py` | Squash-merge real commits into the first repo's default branch (irreversible); work items and `pyado-smoke-cp/rv-*` refs and the annotated tag `oop-smoke-atag-*` are never deleted; no `try/finally`. | Use a scratch repo; clean in `finally`. |
+| 7 | `integration/oop/test_repository_write.py` | `link_work_item` / `set_work_item_refs` modify the org's newest work item, never unlinked. | Link a work item the test created. |
+| 8 | `integration/raw/test_variable_group_write.py`, `integration/oop/test_variable_group_write.py` | Mutate an existing group and PUT back the values as read (secrets come back null: possible blanking); leave `_smoke_last_run`. | Create a throwaway group. |
+| 9 | `integration/raw/test_teams.py`, `integration/oop/test_project_write.py` | Delete/re-add iteration `[0]` of the first team without `finally`; `oop-smoke-iter/area-*` nodes leak on every run. | Use created nodes; `finally`. |
+| 10 | `integration/raw/build_tabs/test_coverage_publish.py:86` | Hard-codes `definition_id=1`; queued build is never cancelled but its branch is deleted underneath it. | Look the definition up; cancel and wait. |
+| 11 | Many raw write tests | Writes without `finally`; five different name prefixes (`_smoke_`, `smoke-`, `pyado-smoke-`, `oop-smoke-`, `pyado-it-`). | One helper that creates, registers and always deletes; one prefix. |
 
-17. Two parents with one key (item 1); a retry between two sessions (item 2);
-    `complete(skipped)` against the fake (item 3); a timeline containing an
-    unknown record type and an extra field in `log` (item 8); a Stage write is
-    refused (item 9).
-    **Status: PARTLY, written but not run.**  Written (in
-    `tests/oop/test_timeline_session.py`, `tests/raw/test_build.py`,
-    `tests/raw/test_pipeline.py`): two parents with the default and with an
-    explicit key, `complete(skipped)`, an unknown record type and an extra field
-    in `log` and `previousAttempts`, a refused Stage (oop layers; raw only passes it through), the sub-timeline
-    URL, icon and order, the warnings, the log-id cache and the once-per-session
-    native read.  Not written: a retry between two sessions (item 2).  Run
-    `uv run pytest tests/raw tests/oop` before relying on any of it; the
-    fake ADO in the OOP tests gained a sub-timeline route and has not been
-    exercised.
+`integration/raw/test_coverage.py::test_raw_coverage` **is red whenever
+`test.json` exists** (**confirmed**: `glob("*.py")` is non-recursive, so the new
+`build_tabs/` package is invisible; 31 functions are still unreferenced with a
+recursive scan, e.g. `post_environment`, `patch_build_stage`,
+`delete_build_leases`).  Use `rglob`, add references or an explicit skip list.
 
-## Raw layer gaps
+---
 
-These areas have no raw-layer coverage.  Endpoints and suggested module
-names are listed; detailed implementation specs need to be written before
-work begins.
+## 2. Real bugs in the library
 
-## Pipeline lifecycle (create, preview, retry, clean up)
+### 2a. Confirmed here
 
-The experiments lab (`experiments/lab/lab.py`) builds, runs and removes
-throwaway pipelines purely through REST.  Several of its calls have no pyado
-counterpart, so anyone automating "create a pipeline from YAML" has to drop to
-raw `ApiCall`.  These are the real gaps (verified against `src/pyado`).
-
-Already covered, **do not duplicate**: `raw.post_push` / `Repository.push_commits`
-(commit files and create the branch in one push), `Repository.create_branch` /
-`delete_branch`, `raw.patch_pipeline_permission` (authorize an environment or
-service connection), `raw.post_pipeline_run`, `Build.cancel`, `Build.retry`
-(queues a *new build*, not a stage retry), `iter_environments`,
-`iter_agent_queues`, `raw.iter_pipeline_definitions`.
-
-Suggested modules: `raw/pipelines/build.py` (definitions, builds, leases, stages)
-and `raw/pipelines/pipeline.py` (preview).
-
-| Operation | ADO endpoint | Notes (measured in the lab) |
+| # | Where | Defect |
 |---|---|---|
-| **Create a YAML pipeline definition** | `POST {project}/_apis/build/definitions` | Body: `name`, `path`, `type: "build"`, `queue: {id}`, `process: {type: 2, yamlFilename}`, `repository: {id, name, type: "TfsGit", defaultBranch: "refs/heads/<b>", properties: {reportBuildStatus: "true"}}`, `triggers: []`.  `process.type=2` is what makes it a YAML pipeline.  The `queue` id is not discoverable from a name, the lab copied it from definition 1 (`GET build/definitions/1` → `queue.id`); `iter_agent_queues` should be the documented source |
-| Delete a pipeline definition | `DELETE {project}/_apis/build/definitions/{id}` | Treat 404 as "already gone".  **Never delete a definition under a running build**: the build stays `cancelling` for 16–85 min (see below) |
-| Get one definition | `GET {project}/_apis/build/definitions/{id}` | Only listing exists today |
-| **Preview / compile YAML without running** | `POST {project}/_apis/pipelines/{id}/runs` with `previewRun: true` | Returns `finalYaml` (templates expanded); a template error is HTTP 400 with a message.  `PipelineRunRequest` has no `preview_run`; `PipelineRunInfo.final_yaml` already exists.  Body also takes `resources.repositories.self.refName` to choose the branch, which `PipelineRunRequest.resources` allows only as a raw dict |
-| Delete a build | `DELETE {project}/_apis/build/builds/{id}` | Fails with HTTP 400 `TF900561` while retention leases exist and HTTP 403 while running.  Deleted builds still answer `GET` with `deleted: true`, so "gone" must be checked on that flag, not on a 404 |
-| **List retention leases of a build** | `GET {project}/_apis/build/builds/{id}/leases` | Each lease has `leaseId`, `ownerId` (e.g. `Branch:<repo>:refs/heads/<b>`, `Pipeline:<id>`).  A *successful* run gets two; failed or canceled runs get none |
-| **Delete retention leases** | `DELETE {project}/_apis/build/retention/leases?ids=1,2` | Needed before a successful build can be deleted.  Only remove leases whose owner you created |
-| **Retry or cancel a single stage** | `PATCH {project}/_apis/build/builds/{id}/stages/{stageRefName}` | Body `{"state": "retry", "forceRetryAllJobs": true}`.  The retried stage and its dependents get **new record ids** and `attempt=2`; see the timeline reference |
-| Cancel a build stuck in `cancelling` | `PATCH {project}/_apis/build/builds/{id}` `{"status": "cancelling"}` | `raw.patch_build` already sends this; document that sending it a second time completes a stuck build |
+| 1 | `raw/pipelines/secure_file.py:34-35` | `created_by`/`modified_by` typed `str`; ADO returns identity objects, so every secure file with an author fails validation. |
+| 2 | `raw/_core.py` `build_call` | Merge order `parameters | self.parameters` lets inherited values win (a later `version=` is ignored) and the caller's dict is mutated. |
+| 3 | `raw/_core.py` `build_call` | Path segments are not URL-encoded: `a?x=1` / `a#b` / `a/b` change the URL; reviewers name `put_build_tag`, `put_record_attachment`, `patch_build_stage`, `delete_pull_request_label("C#")`, team and work-item-type names.  Encode with `quote(safe="")`, with a raw form for classification paths. |
+| 4 | `exceptions.py` | `AzureDevOpsHttpError` / `ThrottledError` do not survive `pickle` (breaks process pools) and `str(exc)` omits the status. |
+| 5 | `raw/_core.py:411` | Retry only catches a bare `ConnectionResetError`; `requests` wraps resets in `ConnectionError`, so it never fires in practice, and would replay non-idempotent POST/PATCH if it did. |
+| 6 | `raw/repos/git.py` `AccessControlList` | Fields `entries` / `inheritance_deny` do not match the API (`acesDictionary`, `inheritPermissions`): `get_git_acl` / `Repository.list_acl` always return an empty ACL; the unit test hides it with fake data. |
+| 7 | `raw/core/audit.py` | `AuditLogEntry.actor_upn` is always `None`: the key is `actorUPN`, the generated alias is `actorUpn`. |
+| 8 | `raw/repos/pull_request.py` cherry-pick / revert | Request models send `onto` + `cherryPickRef`/`revertRef` and have no commit list; reviewer says ADO wants `ontoRefName`, `generatedRefName`, `source.commitList`.  The integration test swallows the 400 as "skipped".  Status enums also lack `inProgress`/`abandoned` (**needs ADO** for the exact body). |
+| 9 | `oop/pipelines/build.py` | `cancel_run`, `add_tag`, `remove_tag` leave `_info` stale (same bug class as the fixed `WorkItem.link_*`); `cancel()`/`update()`/`force_cancel()` overwrite `_info` with an un-expanded PATCH body. |
+| 10 | `oop/boards/work_item.py` | `add_tag`, `remove_tag`, `sync_tags`, `add_attachment` do not invalidate `_info`; `create_child` and `add_link`/`remove_link` leave `self` / the counterpart stale; `remove_link` deletes by cached positional index, so a stale cache can delete the wrong relation. `PullRequest.link_work_item` has the same pattern. |
+| 11 | `oop/repos/repository.py` | `check_branch_exists` / `get_branch_head` use a prefix filter without comparing the name: `feature` matches `feature-x`. |
+| 12 | `oop/pipelines/timeline_session.py` | `attach_log` / `append_log(create=True)` call `_patch` directly, so they bypass `batch()`; inside a batch `create_task` then `finish` of the same record raises "appears twice" and the whole batch is lost. |
+| 13 | `oop/service.py` `get_*_by_url` | Builds `Project(self, name)` directly: not cached (breaks `build.project is wi.project`) and the percent-encoded name is not unquoted (`My%20Proj`). |
+| 14 | `raw/repos/pull_request.py:448` | `PullRequestCompletionOptions` defaults to `squash_merge=True, delete_source_branch=True`: completing or creating a PR deletes the source branch unless the caller opts out. |
 
-Suggested OOP surface (sketch, to be specified before work begins):
+### 2b. From the reports, plausible, not re-checked
 
-* `ProjectPipelines.create_pipeline(name, *, repository, yaml_path, branch,
-  folder=None, queue=None, report_build_status=False) -> Pipeline` and
-  `Pipeline.delete()`
-* `Pipeline.preview(branch=None, template_parameters=None) -> str` (final YAML)
-* `Build.delete()` that removes retention leases first (only when asked) and
-  `Build.iter_leases()` / `Build.delete_leases()`
-* `Build.retry_stage(stage, *, force_all_jobs=False)`
+* `_core.py`: `raw=True` skips the login-redirect check, so an expired token
+  returns the HTML sign-in page as a log; `get_build_artifact_bytes` swallows
+  its own `RuntimeError` and bypasses `_parse_response`; a bearer token from
+  `azure_credentials` is never refreshed; `_is_json_patch([])` is true;
+  `HtmlTextFilter` raises on void tags; `Retry-After` HTTP dates unsupported.
+* `get_container_item_bytes/text` decompress any body starting `1f 8b`, which
+  corrupts uploaded `.gz`/`.tgz` files.
+* `get_task_group` raises `IndexError` for an unknown id (should be
+  `AzureDevOpsNotFoundError`); `VariableGroupInfo` and `BuildIssue` are
+  `extra="forbid"`; `put_variable_group` comment about preserving the
+  description contradicts the code; `BuildReason` has a non-ADO member and lacks
+  real ones; check settings are always parsed as approval settings.
+* `oop`: `Build.delete(remove_leases=True)` removes the leases before the
+  delete, so a 403 on a running build loses them (check `COMPLETED` first);
+  `Pipeline.delete` leaves the deleted pipeline in the service cache;
+  `get_build_with_expand` loses the expand on `refresh()`;
+  `TestRunState._missing_` maps every unknown state to "deleted" so such runs
+  are hidden; `TimelineSession.feed` uses the parent id as job id for a task
+  under a task; `_task_depth` warning is wrong inside a batch; `_log_id` uses
+  `time.sleep` with an injected clock; `WorkItem.restore()` calls `self.id`
+  which re-fetches a soft-deleted item; `PullRequest.sync_tags` and
+  `enable/disable_auto_complete` use stale `_info`; `Dashboard.widgets` is empty
+  for listed dashboards; `Repository`/`Project` cache hits keep stale info after
+  a listing; classification `create_child` leaves the parent stale;
+  `iter_work_items_by_ids` does not chunk at 200.
+* Model/alias mismatches to verify live: process field `required`/`readOnly`
+  vs `isRequired`/`isReadOnly`, `fieldType` vs `type`,
+  `WorkItemFieldInfo.required` vs `alwaysRequired`; `get_identities` sends
+  `descriptors=` where `subjectDescriptors=` is documented;
+  `UserEntitlementCreateRequest.user` needs a descriptor a new user does not
+  have and `is_success` is never checked.
+* `oop/repos/_pull_request.py` `link_pull_request_work_item` and
+  `_work_item.query_work_items` are dead; the duplicated normalisers
+  (`create_pipeline`, `make_run_resources`, `_git._full_ref`) disagree on
+  `refs/` vs `refs/heads/`; `Project`/`ProjectSettings.get_process_info`,
+  dashboards and team methods are duplicated; `Wiki`, `WorkItemType`, `Agent`,
+  `TestResult`, `CodeCoverage` have no `refresh()`.
 
-Related but already tracked elsewhere: the timeline-writing gaps
-(`TimelineSession` has no `order`, icon colour, sub-timeline reads or typed
-tree) are in the experiments repo's `ADO_TIMELINE_API.md`, section 12.
+### 2c. Needs ADO (server behaviour)
+
+* **Silent truncation of paged endpoints** (only the first page is read):
+  `iter_builds` (so `list_builds` does not return "all"), `iter_refs`/`iter_tags`
+  (1000 cap), `get_repository_commits` (OOP docstring says `None` = no limit),
+  graph groups/users, `iter_user_entitlements`, `iter_team_members`,
+  `iter_pull_request_commits`, `get_pull_request_iteration_changes`
+  (`nextSkip`), `iter_work_item_revisions`, plus `iter_pipelines`,
+  `iter_environments`, `iter_variable_group_details`, `iter_pipeline_runs`.
+  Move `_iter_pages` from `raw/boards/test_plan.py` / `release.py` to `_core`
+  and use it everywhere once each endpoint is checked live.
+* `ProjectRepos.get_pull_request(pr_id)` without a repo sends
+  `searchCriteria.pullRequestId` (probably ignored) and the list endpoint
+  defaults to active PRs; use `GET git/pullrequests/{id}`.  The
+  `status=None` docstrings ("all PRs") are probably wrong.
+* `iter_project_test_runs` probably needs `minLastUpdatedDate` /
+  `maxLastUpdatedDate` and `top` without `$`; it was only tested with mocks.
+* `start_build(parameters=...)` is documented as template parameters but the
+  Build API field is a JSON string of variables.
+* `PullRequestReviewerRequest` always sends `vote: 0`, which may reset a vote.
 
 ---
 
-## Uploads, tests and coverage: what is still missing
+## 3. Documentation
 
-State after the 2026-11 experiments (`experiments/ADO_TIMELINE_API.md`, section
-18).  These raw functions exist and were run against a live organisation:
-task summaries, test runs/results/attachments (write and read back), the
-coverage *report*, container files, build artifacts, plan timelines, build
-tags.  What a pyado user **cannot** do, or has never been checked:
+All **confirmed** by introspection of the real classes.
 
-| # | Gap | Evidence / why | What to do |
-|---|-----|----------------|------------|
-| 1 | ~~**The Code Coverage figures cannot be written**~~ | **done:** `raw.publish_code_coverage` / `post_code_coverage` / `post_file_coverage` / `FileCoverage` (the requests of `PublishCodeCoverageResults@2`, seen behind a proxy and replayed with a PAT; live test `test_publish_code_coverage_without_the_task`).  The figures need the per-file blob as well, and the build must run an agent job and end normally (then the service finalises them).  **Files** stays empty even for the real task. | Nothing more to build; see `docs/usage.md`. |
-| 2 | **The Environments tab** is neither written nor tested | pyado has no environment *write* functions (`iter_environments` only reads) | Find out what fills the tab (environment deployment records) and add the calls, or document that only a deployment job fills it |
-| 3 | **Linking a work item to a build** was never verified | `WorkItem` can build an ArtifactLink relation targeting a build (`oop/boards/_work_item.py`), and the Summary page shows "Related: N work items", but no experiment compared the two | Write the link, read the count on the Summary page, add the result to `docs/usage.md` |
-| 4 | ~~**`TimelineSession` cannot create a `Phase` or `Checkpoint` record**~~ | **decided: no `create_phase` / `create_checkpoint`.**  The experiments document (7.4, 7.8) says both are accepted but have no tree row and their only visible effect is an issue in the Errors/Warnings tabs (breadcrumb = build number), which a Task issue already reaches.  The raw `patch_timeline_records` stays the way for the rare case. |
-| 5 | **No OOP wrappers** for summaries, tests, coverage report, attachments and plan timelines | only `raw` exists; `CLAUDE.md` says endpoints with payload construction or multi-step logic get a helper and a method | e.g. `Build.add_summary`, `Build.create_test_run`, `Build.publish_coverage_report`, `Build.iter_test_results`, `Build.iter_plan_timelines` |
-| 6 | **No pyado-only end-to-end run** | the checks mixed pyado with raw HTTP and the real tasks; `publish_coverage_report` and the read-side functions were each run alone | One script that fills every reachable tab on one build (tree via `TimelineSession`, summary, tests with a Bug link, report) and screenshots each tab; keep it as an integration test (`tests/integration/`) |
-| 7 | **Integration tests for all the new raw functions** | only unit tests (mocks) exist, and a mock hid a real bug (a double-encoded path in `get_container_item_text`) | Add `tests/integration/raw/` modules for `attachment.py` and `test_results.py` (they need a running build or a build id from a fixture) |
-| 8 | **Finished-build write boundary** | writes were accepted for 13 minutes after a build ended and refused (HTTP 400 "timeline is in a completed state") hours later; the edge is unknown | Measure it (a lane that writes at +1 h, +2 h ...) and put the number in the docstrings of the write functions |
-| 9 | **Tests tab: things that cannot be filled** | tags have no route (`customFields` fails, a `tags` body is stored as nothing); iteration details and sub-results are stored but never shown; duration is derived from the two dates | Nothing to build.  Keep the warnings in `docs/usage.md`; revisit if ADO adds a route |
+* `README.md`, `docs/usage.md`, `docs/AGENT.md` show calls that raise
+  `AttributeError`/`TypeError`: `pr.add_label` (real: `add_tag`),
+  `repo.get_file_at_branch` (`get_file_by_branch`), `repo.create_tag`
+  (`create_git_tag`), `vg.delete_variable` (`unset_variable`),
+  `AzureDevOpsService(credential=...)` (real: `azure_credentials`), and others
+  listed in the review (`wiki.get_pages`, `repo.delete_file/rename_file/get_acl`,
+  `pyado.make_commit`, `wi.get_tags`, `wi.delete_comment`, `team.get_members`).
+* Raw examples use wrong arguments: `post_work_items_batch(api, ids=..)`,
+  `get_work_item(..., expand_relations=True)`, `iter_refs(.., name_filter=..)`,
+  `iter_builds(api, definition_id=..)`, graph membership keywords,
+  `get_policy_configuration_api_call(policy_id=)`.
+* ~~`docs/AGENT.md` is largely stale~~ **Done 2026-11-28:** regenerated from the code by `scripts/gen_agent_md.py` (pre-commit hook `agent-md` keeps it current; hand-written parts in `docs/_agent_src/`). Old text: (44 of 74 function rows did not exist, the old
+  flat `proj.get_repository` layout).  Regenerate it from the code or delete it.
+* `docs/quick_reference.md`: the `Project` method table lists 35 methods that do
+  not exist (the section objects `repos`, `boards`, `pipelines` are
+  undocumented); 257 of 383 raw functions and 37 OOP classes are not mentioned.
+* `CLAUDE.md` / `CONTRIBUTING.md`: the "OOP is not re-exported" line is false
+  (every class is in `pyado.__all__`); `oop/_build.py` etc. now live in
+  subpackages; `raw/<domain>.py` is `raw/<area>/<domain>.py`; the
+  hierarchy skips the section objects.
+* A script that executes every doc example against the real signatures would
+  stop this recurring; `/tmp/rv/docs.py` from the review is a starting point.
+* Add a `CHANGELOG.md` (none exists); `pyproject.toml` version is 0.15.0 but the
+  latest git tag is v0.10.3, and `scripts` / `oop/smoke_test` paths in the
+  coverage, mypy and ty config are dead.
 
-Facts that shaped the API and must stay documented (all measured):
+## 4. Public API consistency
 
-* A `refName` can be set once, from `null`; a later change is answered 200 and
-  ignored, so the icon is a creation-time choice (`set_icon` was removed).
-* A run created `Completed` is rejected (HTTP 400): `TestRunCreate.state` is
-  limited to `NotStarted` / `InProgress`.
-* The container needs the **organisation** URL; a path with a space must not be
-  pre-encoded (`requests` encodes it once).
-* `task.logdetail` records live in a **second timeline** of the plan, which
-  `iter_timeline_records` does not read.
-* `post_build_tag` was renamed `put_build_tag` (it always sent PUT).
+* `pyado.__all__` re-exports about 80 raw functions but not 330 others, and 24
+  classes raw exports are missing at the top level (`GitMerge*`,
+  `GitCherryPick*`, `GitRevert*`, 14 policy `*Settings`).  CLAUDE.md says the top
+  level re-exports classes, not functions: pick one rule and apply it to both
+  lists, then make `AzureDevOpsSessionError` importable from `pyado.raw`.
+* `list_variable_group_details`, `list_graph_groups`, `list_projects` are exported
+  but missing from their module's `__all__`.
+* Naming-rule violations: list-returning `get_*` functions (`get_boards`,
+  `get_board_columns`, `get_board_rows`, `get_team_iterations`,
+  `get_repository_commits`, `get_pull_request_reviewers`, `get_wiki_pages`,
+  `get_identities`, `get_namespace_acl`, `get_git_acl` ...); `get_*_api_call`
+  builders (CLAUDE.md would say `make_`); `boards/board.py`,
+  `boards/team_settings.py` and `post/patch_notification_subscription` take or
+  return raw dicts although CLAUDE.md forbids it.  Duplicates:
+  `get_team_iterations` / `iter_sprint_iterations`, `get_identities` /
+  `get_identities_by_descriptor`, `AceEntry` / `AccessControlEntry`.
+* OOP code calls `ApiCall` directly in `TimelineSession.plan_id`, `_patch` and
+  `Build.add_summaries`, and leaks dicts (`_RecordWrite.log`,
+  `Pipeline.start_run(resources=dict)`); `log_format` public helpers are
+  neither exported nor `_`-prefixed.
 
----
+## 5. Test-suite quality
 
-## Lower priority
+* **Pass-without-testing:** about 60 integration tests `return` silently when the
+  org has no matching data (reported as passed, not skipped); older read tests
+  fail instead of skipping on 401/403/404.  Replace with `pytest.skip` and share
+  `_read_or_skip`.  `test_approvals` asserts nothing; `assert len(x) >= 0` in
+  `test_release_read`; `del x` placeholders.
+* **Unit tests that cannot catch URL/body bugs** (the double-encoded path bug
+  class): `raw/test_wiki.py`, `test_security.py`, `test_board.py`,
+  `test_agent.py`, `test_work_item_types.py`, `test_build.py` tag tests assert
+  only the parsed canned payload; oop delegation tests only
+  `assert_called_once()` without arguments (`test_policy.py`, `test_iteration.py`,
+  `test_build_tests.py`, `test_repository.py`).  No direct unit test for
+  `get_repository_item_bytes`, `post_repository_refs`, `post_push`, `post_build`,
+  `post_work_item`, `patch_work_item`, `post_work_items_batch`, `post_job_feed`,
+  `patch_approvals`, `put_pull_request_reviewer(_vote)`.
+* Fixtures hide bugs: `AccessControlList` and process-field tests use made-up
+  keys; no secure-file fixture has a `createdBy`.  Replace with captured live
+  responses (anonymised) wherever possible.
+* Session `Random(42)` is shared and order-dependent; `integration/conftest.py`
+  checks `Path("test.json")` relative to the cwd; duplicated helpers
+  (`make_build_details_dict`, `_page`/`_resp`, inline `ApiCall(...)` in five
+  tests) should become fixtures.
 
-### Audit Log
+## 6. Still blocked (credentials, licence or a browser)
 
-| Operation | ADO endpoint |
+| Area | Needs |
 |---|---|
-| Query audit log | `GET {org}/_apis/audit/auditlog` |
-| List audit streams | `GET {org}/_apis/audit/streams` |
-| Create audit stream | `POST {org}/_apis/audit/streams` |
+| Test plan writes (`post_test_plan`, `post_test_suite`, `post_test_cases` and deletes) and the plan/suite/case models | The Test Plans licence ("Basic + Test Plans" or "Manage test plans"); the test PAT gets 403. They are **excluded from the live suite** and documented as such. |
+| Audit stream creation | A real Splunk / Event Hubs / Log Analytics target and "Manage audit streams". |
+| Portal Summary "Related" count; end-to-end run with screenshots | A headless browser (the agent that would have installed one was denied by the auto-mode classifier). |
+| Finished-build write boundary (+30 min ... hours) | Time only: a background lane that writes at growing intervals and deletes its own build at the end. |
+| Test Case work items | `WorkItem.delete(destroy=True)` is refused for them; route through `delete_test_case`, or document. |
 
----
+## 7. Gaps found by reviewing the ICS platform consumers
 
-### Releases (Release Management)
+Source: `ics_consumer_review.md` (consumers: `devops-pipeline-meta`,
+`devops-pipeline-app`, `devops-ado`).  Second pass: every item was re-checked
+against the source, and items 1, 2, 5, 6 and 9 were also tried with scripts (the
+retry probe ran against a local TLS server).  The first version of this section
+overstated several gaps; the corrected verdicts follow.  None of this is
+implemented in pyado.
 
-Classic release pipelines live on a separate `vsrm.dev.azure.com` host.
-Suggested module: `raw/pipelines/release.py`.
+| # | Verdict | Finding |
+|---|---|---|
+| 1 | **Alternative exists; the gap is documentation, not a feature** | Callers can already pass `session=` to `AzureDevOpsService` / `ApiCall` with a urllib3 `Retry` mounted.  Tried: a 429 is retried and `Retry-After` is honoured; POST/PATCH are *not* retried unless `allowed_methods=None`; with `raise_on_status=False` an exhausted retry still surfaces as `AzureDevOpsThrottledError` with `retry_after_seconds` set (the default, `raise_on_status=True`, leaks `requests.exceptions.RetryError` instead).  The Terraform provider already does this.  What is missing: a documented recipe (usage.md, with `raise_on_status=False`), and optionally a `retry=` convenience argument.  What urllib3 cannot do: a total deadline across calls (only per-request `retry_after_max` / `backoff_max`).  2a-5 (`ConnectionResetError` retry in `_request`) stays a separate bug. |
+| 2 | **Partly an alternative; one real gap** | `ApiCall.build_call(project_guid, "_apis")` and `build_call(project_guid, team_guid, "_apis")` work with GUIDs on an org-*base* call (tried).  The gap: no *public* org-base call.  `AzureDevOpsService.api_call` / `Organization.api_call` end in `/_apis`, so `build_call(guid, "_apis")` on them gives `.../org/_apis/guid/_apis`; the base call exists only as `oop_api.org_base_api_call` (documented as not public), and `get_project(guid)` costs an extra GET.  Proposal: public `AzureDevOpsService.make_project_api_call(project)` / `make_team_api_call(project, team)` (names or GUIDs, no lookup).  `ApiCall.org_scope()`, `.project_scope()` and `.team_scope()` are **not** needed. |
+| 3 | **Gap confirmed for boards; alternative for iterations** | No typed models and no OOP wrapper for board columns, rows, card settings or team settings.  For team *iterations*, `iter_sprint_iterations` (typed `SprintIterationInfo`: id, name, path, attributes, url) hits `work/teamsettings/iterations`, which is what the provider's `get_team_iterations` dicts are for; **Unverified** that the two return the same set, so compare before swapping. |
+| 4 | **Nice-to-have, not a gap** | `Build.iter_timeline_records()` and `list_timeline_records()` give typed records; the filters the callers apply by hand are one-liners.  An OOP alternative also exists for the handler's `find_job_record` (`proj.pipelines.get_build(id).iter_timeline_records()`, as `is_build_completed` already does); **Unverified** whether the admin token may read what the pipeline token does.  **New, Needs ADO:** the `iter_approvals` docstring says `state=PENDING` "reliably" enumerates every pending approval.  `build_cancel_stale_approvals.py` reports that the endpoint only retains a rolling window of recent approvals even with that filter, so long-stuck gates vanish while their timeline checkpoint stays `inProgress`.  Verify live; if true, fix the docstrings of `iter_approvals` and `Build.iter_approvals`. |
+| 5 | **Convenience only** | No `close()` / context manager on `AzureDevOpsService`, but the session is reachable and closable (`svc.api_call.session.close()`) and callers can inject and own the session.  Add `close()` / `__enter__` for tidiness; low priority. |
+| 6 | **Misdescribed; the handler's usage is legitimate** | `system_call` already accepts `None`, and `complete()` needs it, so the handler passing one bearer-token call for both roles is correct.  The real limit: `TimelineSession.from_tokens` takes the admin token as a PAT only (`get_session(pat=...)`), always builds a `dev.azure.com` URL, and decodes the System token's expiry.  Proposal: `admin_bearer_token=` (or reuse `system_token`) in `from_tokens`; then the handler can drop its hand-built `ApiCall`.  Also note `from_tokens` expects the project **UUID**. |
+| 7 | **Typing gap only** | `Repository.get_pull_request()` always fetches `PullRequestResponse` (`oop/repos/repository.py:175`), so the consumers' `isinstance` checks never fail at run time; they exist only to narrow the `PullRequestListItem | PullRequestResponse` union.  `PullRequest` exposes `title` / `description` as properties but not `is_draft`, `merge_status` or `completion_options`.  Proposal: a `PullRequest.details` property (cached `PullRequestResponse`), or make `get_pull_request` return a narrower type. |
+| 8 | **Alternative exists; not clearly better** | `ProjectBoards.get_iteration_node`, `create_iteration(name, parent_path, start_date=, finish_date=)`, `get_area_node`, `create_area`, and `Iteration`/`Area` `.update()`, `.delete()`, `.create_child()` cover the provider's operations.  Cost: a `Project` object per project (an extra GET), against a provider designed around a stateless `ApiCall`.  Possible bug: `Iteration.update` only builds `attributes` when a date is truthy, so dates cannot be cleared and a one-sided update may send the other date as null (**Unverified**: check whether `None` is dropped when dumped). |
+| 9 | **Not a gap for ICS** | `AzureDevOpsService(org_url=...)` accepts any `https://dev.azure.com/{org}` URL and also reads `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI` (tried).  `https://{org}.visualstudio.com/` raises `ValueError`, and the host is always `dev.azure.com`; that only matters for legacy or on-prem URLs, and the handler's collection URI is `dev.azure.com`. |
 
-| Operation | ADO endpoint |
-|---|---|
-| List releases | `GET {org}/{project}/_apis/release/releases` |
-| Get release | `GET {org}/{project}/_apis/release/releases/{id}` |
-| Create release | `POST {org}/{project}/_apis/release/releases` |
-| Update release environment | `PATCH {org}/{project}/_apis/release/releases/{id}/environments/{envId}` |
-| List release definitions | `GET {org}/{project}/_apis/release/definitions` |
+Related existing items that hit these consumers: 2a-3 (path encoding: names with
+spaces or `#` in Terraform-managed areas and iterations), 2a-5 (retry), 2a-9 and
+2a-10 (stale `_info` after tag changes: the scheduler calls `pr.sync_tags` and
+later reads `pr.info.labels`), 2a-11 (prefix match in `check_branch_exists`),
+2a-14 (squash and delete-source defaults).
 
----
+## 8. TODO register (everything deferred, in one place)
 
-### Test Plans / Test Runs
+**Rule:** this file is the only place for TODOs.  The repository cannot carry
+`TODO` / `FIXME` comments: ruff runs with `select = ["ALL"]`, so `FIX002`,
+`TD002` and `TD003` reject every one of them (checked), and the source today
+contains none (`grep -rn "TODO\|FIXME\|XXX\|HACK\|TBD"` over `src`, `tests`,
+`docs` and the top-level files finds nothing).  Do not add `# TODO` comments or
+new `# noqa` / `# type: ignore` to park work; add a row here instead, with a
+status as in the header of this file.
 
-Suggested modules: `raw/boards/test_plan.py`, `raw/boards/test_run.py`.
+**Deferral markers that do exist in the code** (the code-side TODOs):
 
-| Operation | ADO endpoint |
-|---|---|
-| List test plans | `GET {org}/{project}/_apis/testplan/plans` |
-| Get test plan | `GET {org}/{project}/_apis/testplan/plans/{id}` |
-| List test suites | `GET {org}/{project}/_apis/testplan/plans/{id}/suites` |
-| List test cases | `GET {org}/{project}/_apis/testplan/plans/{id}/suites/{suiteId}/testcase` |
-| ~~List test runs~~ | **done:** `iter_build_test_runs` / `list_build_test_runs` (by build) |
-| ~~Get test run~~ | **done:** `get_test_run` |
-| ~~List test results~~ | **done:** `list_test_results` / `get_test_result` (see "Uploads, tests and coverage" above) |
-| List test runs of a project (not by build) | `GET {org}/{project}/_apis/test/runs` (`iter_build_test_runs` filters by build only) |
+| Marker | Where | What it defers |
+|---|---|---|
+| `# ruff: ignore[private-member-access]` (19 uses) | `oop/boards/project_boards.py` (7), `oop/core/search.py` (4), `oop/pipelines/project_pipelines.py` (5), `oop/repos/project_repos.py` (3) | Section objects reach into `project._service` (the `AzureDevOpsService`).  A public accessor for the service (or for `oop_api`) would remove all 19 and also serves section 7, item 2. |
+| `# ruff: ignore[unused-class-method-argument]` (2 uses) | `raw/pipelines/build.py:169`, `raw/test/test_results.py:92` | `_missing_(cls, value)` hooks of the "unknown value" enums (`BuildRecordType.OTHER`, `TestRunState.OTHER`), which discard the original string.  Keeping it would let callers see what the server sent, and fixes the "unknown run state reads as deleted" finding (section 2b). |
+| `# pragma: no cover` (1 use) | `raw/_core.py:418` | The unreachable `return None` after the retry loop.  It goes away when the retry loop is rewritten (section 2a, item 5). |
+| `pytest.mark.skip` on every integration test | `tests/integration/conftest.py:21` | Whole-suite skip without `test.json`; relative to the cwd, and it also skips the offline coverage tests (section 5). |
+| `# type: ignore[type-arg]` (15 uses) | `tests/oop/test_policy_types.py` | Parametrised policy classes; CLAUDE.md forbids `# type: ignore`, so these should be fixed or documented as a test-only exception. |
+| `del x` / `_ = None` placeholders | several integration tests | Unused fixtures kept for signature compatibility (section 5). |
 
----
+**Index of the TODOs in this file** (so nothing has to be searched for):
 
----
+| Area | Section | Items |
+|---|---|---|
+| Housekeeping | 0 | `prek`, then commit in the listed pieces. |
+| Live tests that damage data | 1 | rows 1-11, plus the red `test_raw_coverage` (`rglob`). |
+| Library bugs | 2a (confirmed), 2b (from reports), 2c (needs ADO) | 14 confirmed, then the lists. |
+| Documentation | 3 | fix README / usage.md examples, regenerate quick_reference.md (AGENT.md is done), doc-example checker, CHANGELOG, `pyproject` version and dead paths. |
+| Public API | 4 | one export rule for `pyado` and `pyado.raw`, missing `__all__` entries, naming-rule violations, dict APIs, direct `ApiCall` use in OOP. |
+| Test quality | 5 | silent-pass tests, weak URL/body assertions, missing direct unit tests, fixtures from real responses. |
+| Blocked | 6 | Test Plans licence, audit streams, browser, write-boundary lane, Test Case destroy. |
+| ICS consumers | 7 | items 1-9 (retry recipe, public project/team `ApiCall` factories, board models, `iter_approvals` docstring, `close()`, `from_tokens` bearer, `PullRequest.details`, `Iteration.update` dates). |
 
-## Done in the 2026-11 follow-up
+**Deferred decisions that need an owner, not code:**
 
-* `tests/integration/raw/test_build_tabs.py` (12 tests, run alone against the live org): summaries, test runs/results/attachments, container files, `publish_coverage_report`, coverage read, `patch_timeline_records`, plan timelines, tags.  Writes need a freshly finished build (a cancelled `onpremise` run), the `distributedtask` routes need the project **id** in the URL.
-* `TestRunState.OTHER`: a deleted run is still listed with state `"255"`, which failed the whole listing.
-* `get_build_container_id` falls back to the organisation's container list (`artifactUris`), so a build that published nothing still has an id.
-* `EnvironmentDeploymentRecord` read `definition_name` from a field the API never sends; it now reads the nested `definition`, plus `plan_id`, `stage_name`, `job_name`, attempts, times and `build_id`.  Records are server-written only (405 on every write method).
-* `SUMMARY_ATTACHMENT_TYPE` is now `DistributedTask.Core.Summary`, the spelling `##vso[task.uploadsummary]` writes.  The server compares the type name case-sensitively, so the old `Distributedtask.Core.Summary` (small `t`) was a different type that the agent never produced.  There is one constant and no second reader.
-* Retry between two `TimelineSession`s is tested (default key follows the new job, an explicit key hits the old record).
-* Summaries: `iter_build_summaries`, `put_record_summaries` (a `{name: markdown}` mapping to one record), `BuildAttachmentInfo.record_id` (parsed from the link) and `TimelineSession.add_summaries` / `iter_summaries`.  Measured on build 2410: a summary is identified by **record + name**; a repeated name on one record **replaces** the content, the same name on two records is two summaries, an empty body is accepted.
-* Measured, no code: summaries cannot be deleted (405), only replaced.  The Extensions tab draws capital-T summaries, also those of a real `##vso[task.uploadsummary]`.  The Summary's "Related" counts work items resolved from the build's **commits**, not a work item linked to the build (ArtifactLink).
-* Summary rendering measured (build 2414, 53 cases): GFM markdown + sanitized HTML subset; mermaid, math, footnotes, definition lists, `:emoji:` shortcodes and `data:` images are not rendered; nothing executes.  Details in `ADO_TIMELINE_API.md` §18.7 and `docs/usage.md`.
-* `TimelineSession.for_attempt(n)` and `.attempt`: a session that mixes the job attempt into every derived id (`record_id`, `create_job`, `create_task`; an explicit `attempt=` still wins).  Attempt 1 derives the ids of a plain session (pinned by a test), the record's own `attempt` field stays 1, and the new session starts with empty caches.
-* Measured: a summary can be put on a Stage, Phase, Job, Task or Checkpoint record and is drawn as a card; the browser requests every external address of a summary (http is upgraded to https) and loads real images without CORS headers.  The real request of `PublishCodeCoverageResults@2` is still unknown (needs a proxy on the agent).
-* `TimelineSession.for_current_attempt(step)`: takes the attempt from the native job of a Task or Job, so an explicit key follows a retry without typing the number.  Without `key=` nothing is needed (the parent id is in the default key).
-* Coverage figures: `get_test_results_api_call`, `post_code_coverage`, `post_file_coverage`, `publish_code_coverage`, `FileCoverage` (see `docs/usage.md`).  The earlier belief that this was impossible came from using the old `test/codecoverage` route.
-* Coverage: the Files sub-tab and the Summary header are isolated.  Files fills (like the official task) when the build checked out the sources and every `FileCoverage.file_path` is the absolute agent path of a checked-out file; the "N % covered" in the Summary needs a test run in the build.  Live test `test_publish_code_coverage_without_the_task` pins the coverage-service store (`covered 3, notCovered 1`).
+* Which rule governs the top-level `pyado` exports: "classes only" (CLAUDE.md)
+  or "everything" (about 80 functions are already exported).
+* ~~Whether `docs/AGENT.md` is regenerated from the code or deleted.~~ Decided: generated.
+* Whether `get_*` list-returning raw functions are renamed to `list_*`
+  (breaking) or the naming rule is relaxed.
+* Whether to keep supporting `{org}.visualstudio.com` URLs.
+
+## 9. Suggested order
+
+1. Section 0 (commit), then section 1 items 1-4 (they can damage real data).
+2. Section 2a, items 1-3, 6, 7 and 9-12 (small, mechanical, each reproduced).
+3. Section 3: fix the examples in README and usage.md first (user-visible), then
+   regenerate quick_reference.md the same way (AGENT.md is already generated).
+4. Section 2c once someone can check the paging behaviour live; do it with one
+   shared `_iter_pages` in `_core`.
+5. Section 5 and 4 as clean-up.
+6. Section 7: document the retry recipe (item 1) and fix the `iter_approvals`
+   docstrings (item 4) first; then the public project/team `ApiCall` factories
+   (2), typed board / team-settings models (3), `from_tokens` bearer support (6)
+   and `PullRequest.details` (7); the rest is optional.
+7. Section 8: keep the register current; every new deferral goes there, never into a code comment.

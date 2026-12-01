@@ -845,6 +845,28 @@ class TestDeleteWorkItem:
         assert str(WORK_ITEM_ID) in url
 
 
+class TestDestroyWorkItem:
+    """Tests for delete_work_item with destroy=True."""
+
+    @staticmethod
+    def test_destroy_sets_query_parameter(work_item_api_call: ApiCall) -> None:
+        """The destroy flag is sent as ``destroy=true``."""
+        with patch.object(
+            requests.Session, "request", return_value=_make_mock_response()
+        ) as mock_req:
+            delete_work_item(work_item_api_call, destroy=True)
+        assert mock_req.call_args.kwargs["params"]["destroy"] == "true"
+
+    @staticmethod
+    def test_default_has_no_destroy_parameter(work_item_api_call: ApiCall) -> None:
+        """A plain delete does not send ``destroy``."""
+        with patch.object(
+            requests.Session, "request", return_value=_make_mock_response()
+        ) as mock_req:
+            delete_work_item(work_item_api_call)
+        assert "destroy" not in mock_req.call_args.kwargs["params"]
+
+
 class TestPatchWorkItemComment:
     """Tests for patch_work_item_comment."""
 

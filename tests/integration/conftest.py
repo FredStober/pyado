@@ -2,7 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import datetime
+import datetime as dt
 import pathlib
 import random
 
@@ -78,4 +78,4 @@ def rng() -> random.Random:
 @pytest.fixture(scope="session")
 def run_ts() -> str:
     """Return a UTC timestamp string for use in test artifact names."""
-    return datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S")
+    return dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%S")

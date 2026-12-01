@@ -5,8 +5,9 @@
 import json
 from typing import Any
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
+import pytest
 import requests
 
 from pyado.oop import (
@@ -24,6 +25,7 @@ from pyado.oop.pipelines.pipeline import PipelineRun
 from pyado.raw import (
     ApiCall,
     BuildArtifact,
+    BuildAttemptInfo,
     BuildDetails,
     BuildExpand,
     BuildLogInfo,
@@ -55,6 +57,18 @@ from tests.oop.conftest import (
     _task_record,
     _work_item_info,
 )
+
+
+def _retried_record(attempts: list[tuple[int, UUID]]) -> BuildRecordInfo:
+    record = _make_all_records()[1]
+    return record.model_copy(
+        update={
+            "previous_attempts": [
+                BuildAttemptInfo(attempt=n, timeline_id=tid, record_id=uuid4())
+                for n, tid in attempts
+            ]
+        }
+    )
 
 
 def make_build_details_dict(**overrides: Any) -> dict[str, Any]:
@@ -370,6 +384,40 @@ class TestBuild:
             result = list(_make_build().iter_timeline_records())
         assert len(result) == 1
 
+    def test_iter_timeline_records_sub_timeline(self) -> None:
+        sub_id = uuid4()
+        with patch("pyado.oop.pipelines.build.raw.iter_timeline_records") as mock_iter:
+            mock_iter.return_value = iter([])
+            list(_make_build().iter_timeline_records(sub_id))
+        assert mock_iter.call_args.args[1] == sub_id
+
+    def test_previous_attempt_records_follow_latest_attempt(self) -> None:
+        first, second = uuid4(), uuid4()
+        record = _retried_record([(1, first), (2, second)])
+        build = _make_build()
+        with patch("pyado.oop.pipelines.build.raw.iter_timeline_records") as mock_iter:
+            mock_iter.return_value = iter([MagicMock()])
+            result = build.list_previous_attempt_records(record)
+        assert len(result) == 1
+        assert mock_iter.call_args.args[1] == second
+
+    def test_previous_attempt_records_pick_attempt(self) -> None:
+        first, second = uuid4(), uuid4()
+        record = _retried_record([(1, first), (2, second)])
+        with patch("pyado.oop.pipelines.build.raw.iter_timeline_records") as mock_iter:
+            mock_iter.return_value = iter([])
+            list(_make_build().iter_previous_attempt_records(record, attempt=1))
+        assert mock_iter.call_args.args[1] == first
+
+    def test_previous_attempt_records_without_attempts_raises(self) -> None:
+        with pytest.raises(ValueError, match="no previous attempts"):
+            list(_make_build().iter_previous_attempt_records(_retried_record([])))
+
+    def test_previous_attempt_records_unknown_attempt_raises(self) -> None:
+        record = _retried_record([(1, uuid4())])
+        with pytest.raises(ValueError, match="no previous attempt 5"):
+            list(_make_build().iter_previous_attempt_records(record, attempt=5))
+
     def test_iter_work_item_ids_delegates(self) -> None:
         with patch(
             "pyado.oop.pipelines.build._build.iter_build_work_item_ids"
@@ -449,6 +497,31 @@ class TestBuildCancel:
         mock_cancel.assert_called_once_with(build.api_call)
         assert build._info is cancelled
         assert result is build
+
+    def test_force_cancel_sends_request_when_cancelling(self) -> None:
+        build = _make_build()
+        stuck = _build_details().model_copy(update={"status": BuildStatus.CANCELLING})
+        done = _build_details()
+        with (
+            patch("pyado.oop.pipelines.build.raw.get_build_details") as mock_get,
+            patch("pyado.oop.pipelines.build._build.cancel_build") as mock_cancel,
+        ):
+            mock_get.return_value = stuck
+            mock_cancel.return_value = done
+            result = build.force_cancel()
+        mock_cancel.assert_called_once_with(build.api_call)
+        assert build._info is done
+        assert result is build
+
+    def test_force_cancel_skips_completed_build(self) -> None:
+        build = _make_build()
+        with (
+            patch("pyado.oop.pipelines.build.raw.get_build_details") as mock_get,
+            patch("pyado.oop.pipelines.build._build.cancel_build") as mock_cancel,
+        ):
+            mock_get.return_value = _build_details()
+            assert build.force_cancel() is build
+        mock_cancel.assert_not_called()
 
     def test_cancel_run_delegates(self) -> None:
         build = _make_build(build_id=100, pipeline_id=5)

@@ -1347,14 +1347,21 @@ def post_work_item_comment(
     return WorkItemComment.model_validate(response)
 
 
-def delete_work_item(work_item_api_call: ApiCall) -> None:
-    """Soft-delete a work item.
+def delete_work_item(work_item_api_call: ApiCall, *, destroy: bool = False) -> None:
+    """Delete a work item (soft by default, permanently with ``destroy``).
+
+    ADO: DELETE {project}/_apis/wit/workitems/{id}[?destroy=true]
 
     Args:
         work_item_api_call: Work-item-level ADO API call (from
             get_work_item_api_call).
+        destroy: ``True`` to destroy the item permanently instead of moving
+            it to the Recycle Bin.  This cannot be undone.
     """
-    work_item_api_call.delete(version="7.1")
+    parameters: dict[str, int | str | bool] | None = (
+        {"destroy": "true"} if destroy else None
+    )
+    work_item_api_call.delete(parameters=parameters, version="7.1")
 
 
 def patch_recycle_bin_work_item(

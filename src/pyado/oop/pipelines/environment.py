@@ -114,6 +114,10 @@ class Environment:
         """
         self._info = None
 
+    def delete(self) -> None:
+        """Delete this environment permanently."""
+        raw.delete_environment(self._project.api_call, self._env_id)
+
     # ------------------------------------------------------------------
     # Checks
     # ------------------------------------------------------------------

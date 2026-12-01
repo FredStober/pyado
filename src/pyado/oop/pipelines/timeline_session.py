@@ -38,10 +38,11 @@ import base64
 import json
 import time
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
+from time import sleep
 from typing import Any, Final
 from uuid import UUID, uuid5
 
@@ -49,6 +50,7 @@ from pydantic import ConfigDict, Field, model_validator
 
 from pyado import raw
 from pyado.exceptions import AzureDevOpsSessionError
+from pyado.oop.pipelines._build import previous_attempt_timeline_id
 from pyado.raw import (
     ApiCall,
     BuildIssue,
@@ -280,6 +282,7 @@ class TimelineSession:
         system_token_expiry: float | None = None,
         clock: Callable[[], float] = time.time,
         attempt: int = 1,
+        default_icon: StatusIcon | str = StatusIcon.COLOURED,
     ) -> None:
         """Construct the session from ready ``ApiCall`` objects.
 
@@ -296,7 +299,10 @@ class TimelineSession:
             clock: Source of the current time, replaceable in tests.
             attempt: Default attempt mixed into every derived record id (see
                 :meth:`for_attempt`).
+            default_icon: The ``refName`` that :meth:`create_job` and
+                :meth:`create_task` use when called without ``icon=``.
         """
+        self._default_icon = default_icon
         self._attempt = attempt
         self._admin = admin_call
         self._system = system_call
@@ -347,6 +353,27 @@ class TimelineSession:
         )
 
     # -- reading ---------------------------------------------------------------
+
+    def iter_previous_attempt_records(
+        self, record: BuildRecordInfo, *, attempt: int | None = None
+    ) -> Iterator[BuildRecordInfo]:
+        """Read the records of an earlier attempt of a retried record.
+
+        Follows ``previous_attempts`` of *record* to its sub-timeline (see
+        :func:`pyado.raw.iter_timeline_records`).  Reading only: the portal does
+        not draw records written into a sub-timeline.
+
+        Args:
+            record: A record of the root timeline that was retried.
+            attempt: The attempt to read; ``None`` takes the latest earlier one.
+
+        Yields:
+            Each record of that sub-timeline.
+        """
+        build_call = raw.get_build_api_call(self._admin, self._build_id)
+        yield from raw.iter_timeline_records(
+            build_call, previous_attempt_timeline_id(record, attempt)
+        )
 
     def _records(self) -> list[BuildRecordInfo]:
         """Read the whole timeline (one request).
@@ -507,6 +534,7 @@ class TimelineSession:
             system_token_expiry=self._expiry,
             clock=self._clock,
             attempt=attempt,
+            default_icon=self._default_icon,
         )
 
     def for_current_attempt(self, step: TimelineTarget) -> "TimelineSession":
@@ -615,7 +643,7 @@ class TimelineSession:
         )
 
     @contextmanager
-    def batch(self) -> Iterator[None]:
+    def batch(self) -> Generator[None]:
         """Send all writes made inside the block as one request.
 
         One request accepted 2000 records; the same record twice in one batch
@@ -642,7 +670,9 @@ class TimelineSession:
 
         A record counts as native when it has a task definition, an
         ``identifier`` or a ``worker_name``, none of which this class ever
-        sets.  Records created after the first read are not in the set.
+        sets.  Records created after the first read are not in the set; call
+        :meth:`refresh_native` to pick up native records that appeared later
+        (for example tasks of a step that started after the session did).
 
         Returns:
             The native record ids.
@@ -654,6 +684,15 @@ class TimelineSession:
                 if r.task is not None or r.identifier or r.worker_name
             }
         return self._native_ids
+
+    def refresh_native(self) -> None:
+        """Discard the cached native-record snapshot.
+
+        The guard against overwriting native records reads the timeline once
+        per session.  Call this when ADO may have created native records since
+        (a later step started on the agent) so the next write re-reads them.
+        """
+        self._native_ids = None
 
     def _check_new_id(self, record_id: UUID) -> None:
         """Refuse an id that belongs to a native record.
@@ -722,7 +761,7 @@ class TimelineSession:
         key: str | None = None,
         attempt: int | None = None,
         state: BuildRecordState = BuildRecordState.IN_PROGRESS,
-        icon: StatusIcon | str = StatusIcon.COLOURED,
+        icon: StatusIcon | str | None = None,
         order: int | None = None,
     ) -> TimelineTarget:
         """Create a virtual job.
@@ -752,7 +791,8 @@ class TimelineSession:
             attempt: Attempt number for the id; ``None`` takes the session's
                 attempt (see :meth:`for_attempt` and :meth:`record_id`).
             state: Initial state.
-            icon: A :class:`StatusIcon`, or any ``refName`` string.  The icon is
+            icon: A :class:`StatusIcon`, or any ``refName`` string; ``None``
+                takes the session's ``default_icon``.  The icon is
                 chosen **here and cannot be changed later**: ADO stores a
                 ``refName`` only the first time it is set.
             order: Sort position among the siblings (see :class:`RecordOrder`).
@@ -782,7 +822,7 @@ class TimelineSession:
                 key if key is not None else self._default_key(under, name),
                 attempt=attempt,
             ),
-            ref_name=str(icon),
+            ref_name=str(self._default_icon if icon is None else icon),
             order=order,
         )
 
@@ -794,7 +834,7 @@ class TimelineSession:
         key: str | None = None,
         attempt: int | None = None,
         state: BuildRecordState = BuildRecordState.IN_PROGRESS,
-        icon: StatusIcon | str = StatusIcon.COLOURED,
+        icon: StatusIcon | str | None = None,
         order: int | None = None,
     ) -> TimelineTarget:
         """Create a virtual task below a Job or another Task.
@@ -813,7 +853,8 @@ class TimelineSession:
             attempt: Attempt number for the id; ``None`` takes the session's
                 attempt (see :meth:`for_attempt` and :meth:`record_id`).
             state: Initial state.
-            icon: A :class:`StatusIcon`, or any ``refName`` string.  The icon is
+            icon: A :class:`StatusIcon`, or any ``refName`` string; ``None``
+                takes the session's ``default_icon``.  The icon is
                 chosen **here and cannot be changed later**: ADO stores a
                 ``refName`` only the first time it is set.
             order: Sort position among the siblings (see :class:`RecordOrder`).
@@ -849,7 +890,7 @@ class TimelineSession:
                 key if key is not None else self._default_key(under, name),
                 attempt=attempt,
             ),
-            ref_name=str(icon),
+            ref_name=str(self._default_icon if icon is None else icon),
             order=order,
         )
 
@@ -1037,7 +1078,7 @@ class TimelineSession:
             if self._clock() >= deadline:
                 msg = f"{target.name!r} has no log after {wait:.0f} s"
                 raise AzureDevOpsSessionError(msg)
-            time.sleep(2.0)
+            sleep(2.0)
 
     def attach_log(self, target: TimelineTarget) -> BuildLogId:
         """Allocate a log and attach it to a record that has none.

@@ -5,7 +5,7 @@
 from collections.abc import Callable, Iterator, Mapping
 from datetime import datetime
 from typing import TYPE_CHECKING, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from pyado import raw
 from pyado.oop.pipelines import _build
@@ -29,6 +29,7 @@ from pyado.raw import (
     PipelineRunInfo,
     TestRunCreate,
     TestRunState,
+    TimelineId,
     WorkItemId,
 )
 
@@ -268,6 +269,26 @@ class Build:
             ``self`` with status ``"cancelling"``; transitions to
             ``"completed"`` once the agent acknowledges.
         """
+        self._info = _build.cancel_build(self._api_call)
+        return self
+
+    def force_cancel(self) -> "Build":
+        """Cancel this build, and complete it if the first request got stuck.
+
+        A build can stay in ``cancelling`` when its agent never acknowledges the
+        request (for example a vanished agent).  Sending the cancel request a
+        **second** time completes such a build.  This method re-reads the build
+        and sends one cancel request unless the build is already completed, so
+        it is the first request for a running build and the second for a
+        ``cancelling`` one.  Call it again if the build is still ``cancelling``
+        right after the first call.
+
+        Returns:
+            ``self``, with the cached info of the last response.
+        """
+        self.refresh()
+        if self.status == BuildStatus.COMPLETED:
+            return self
         self._info = _build.cancel_build(self._api_call)
         return self
 
@@ -572,6 +593,51 @@ class Build:
         """
         return self._service.oop_api.make_project_api_call(str(self._project.id))
 
+    def _plan_api_call(self) -> ApiCall:
+        """Plan-level call of this build (project-id URL).
+
+        Returns:
+            The call for ``distributedtask/hubs/build/plans/{plan}``.
+
+        Raises:
+            LookupError: If the build has no orchestration plan yet.
+        """
+        plan = self.info.orchestration_plan
+        if plan is None:
+            msg = f"Build {self.id} has no orchestration plan"
+            raise LookupError(msg)
+        return raw.get_plan_api_call(self._project_id_api_call(), "build", plan.plan_id)
+
+    def iter_plan_timelines(self) -> Iterator[raw.PlanTimelineInfo]:
+        """Iterate over the timelines of the build's plan.
+
+        The root timeline (its id equals the plan id) is always listed; an agent
+        job running ``##vso[task.logdetail]`` adds a second one.
+
+        Yields:
+            PlanTimelineInfo for each timeline.
+        """
+        yield from raw.iter_plan_timelines(self._plan_api_call())
+
+    def list_plan_timelines(self) -> list[raw.PlanTimelineInfo]:
+        """Return the timelines of the build's plan as a list."""
+        return list(self.iter_plan_timelines())
+
+    def add_plan_timeline(self, timeline_id: UUID | None = None) -> UUID:
+        """Create an extra timeline in the build's plan.
+
+        Records written to it are not drawn in the build's root tree.
+
+        Args:
+            timeline_id: Id for the new timeline; a random one when omitted.
+
+        Returns:
+            The id of the new timeline.
+        """
+        new_id = timeline_id if timeline_id is not None else uuid4()
+        raw.post_plan_timeline(self._plan_api_call(), new_id)
+        return new_id
+
     def _container_api_call(self) -> ApiCall | None:
         """Call for the build's file container, or ``None`` if it has none.
 
@@ -648,13 +714,49 @@ class Build:
     # Timeline
     # ------------------------------------------------------------------
 
-    def iter_timeline_records(self) -> Iterator[BuildRecordInfo]:
+    def iter_timeline_records(
+        self, timeline_id: TimelineId | None = None
+    ) -> Iterator[BuildRecordInfo]:
         """Iterate over the timeline records (stages, jobs, tasks) of the build.
+
+        Args:
+            timeline_id: A sub-timeline id (see
+                :meth:`iter_previous_attempt_records`), or ``None`` for the
+                build's root timeline.
 
         Yields:
             BuildRecordInfo for each timeline entry.
         """
-        yield from raw.iter_timeline_records(self._api_call)
+        yield from raw.iter_timeline_records(self._api_call, timeline_id)
+
+    def iter_previous_attempt_records(
+        self, record: BuildRecordInfo, *, attempt: int | None = None
+    ) -> Iterator[BuildRecordInfo]:
+        """Iterate over the records of an earlier attempt of a retried record.
+
+        After a stage or job retry the records of the earlier attempt are not
+        in the root timeline: they live in a sub-timeline named by the
+        ``previous_attempts`` of the retried record.  This follows that link.
+
+        Args:
+            record: A record of the root timeline that was retried.
+            attempt: The attempt number to read; ``None`` takes the latest
+                earlier attempt.
+
+        Yields:
+            BuildRecordInfo for each record of that sub-timeline.  A *record*
+            without such an earlier attempt makes the first ``next()`` raise
+            ``ValueError``.
+        """
+        yield from self.iter_timeline_records(
+            _build.previous_attempt_timeline_id(record, attempt)
+        )
+
+    def list_previous_attempt_records(
+        self, record: BuildRecordInfo, *, attempt: int | None = None
+    ) -> list[BuildRecordInfo]:
+        """Return :meth:`iter_previous_attempt_records` as a list."""
+        return list(self.iter_previous_attempt_records(record, attempt=attempt))
 
     def find_task(
         self, predicate: Callable[[BuildRecordInfo], bool]
@@ -824,6 +926,90 @@ class Build:
         )
         new_api_call = raw.get_build_api_call(self._project.api_call, new_details.id)
         return Build(self._project, new_api_call, new_details, self._service)
+
+    def retry_stage(self, stage: str, *, force_all_jobs: bool = False) -> None:
+        """Retry one stage of this build (not a new build, see :meth:`retry`).
+
+        The retried stage and its dependents get new record ids and
+        ``attempt=2``.
+
+        Args:
+            stage: Reference name of the stage (its YAML name).
+            force_all_jobs: Rerun succeeded jobs of the stage too.
+        """
+        raw.patch_build_stage(
+            self._api_call,
+            stage,
+            raw.BuildStageState.RETRY,
+            force_retry_all_jobs=force_all_jobs,
+        )
+        self.refresh()
+
+    def cancel_stage(self, stage: str) -> None:
+        """Cancel one stage of this build.
+
+        Args:
+            stage: Reference name of the stage (its YAML name).
+        """
+        raw.patch_build_stage(self._api_call, stage, raw.BuildStageState.CANCEL)
+        self.refresh()
+
+    def iter_leases(self) -> Iterator[raw.BuildRetentionLease]:
+        """Iterate over the retention leases of this build.
+
+        Yields:
+            BuildRetentionLease for each lease.  A successful run has two,
+            failed or canceled runs none.
+        """
+        yield from raw.iter_build_leases(self._api_call)
+
+    def list_leases(self) -> list[raw.BuildRetentionLease]:
+        """Return the retention leases of this build as a list."""
+        return list(self.iter_leases())
+
+    def delete_leases(self, lease_ids: list[int] | None = None) -> list[int]:
+        """Delete retention leases of this build.
+
+        Only remove leases whose owner you created.
+
+        Args:
+            lease_ids: Lease ids to delete; all leases of this build when
+                ``None``.
+
+        Returns:
+            The ids that were deleted.
+        """
+        ids = (
+            [lease.lease_id for lease in self.iter_leases()]
+            if lease_ids is None
+            else lease_ids
+        )
+        raw.delete_build_leases(self._project.api_call, ids)
+        return ids
+
+    def delete(self, *, remove_leases: bool = False) -> None:
+        """Delete this build.
+
+        ADO refuses (HTTP 400) while retention leases exist and (HTTP 403)
+        while the build runs.  A deleted build still answers ``GET`` with
+        ``deleted=True``; :attr:`info` is re-fetched so :attr:`deleted`
+        reflects it.
+
+        Args:
+            remove_leases: Remove all retention leases first.  Only use this
+                for builds whose leases you own.
+        """
+        _build.delete_build_with_leases(
+            self._project.api_call,
+            self._api_call,
+            remove_leases=remove_leases,
+        )
+        self.refresh()
+
+    @property
+    def deleted(self) -> bool:
+        """Whether the build was deleted (re-read after :meth:`delete`)."""
+        return self.info.deleted
 
     def list_artifacts(self) -> list[BuildArtifact]:
         """Return all artifacts for this build as a list."""

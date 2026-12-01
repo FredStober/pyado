@@ -13,4 +13,6 @@ extensions = [
 ]
 autodoc_typehints = "description"
 myst_heading_anchors = 4
+# Hand-written fragments that scripts/gen_agent_md.py copies into docs/AGENT.md.
+exclude_patterns = ["_build", "_agent_src"]
 html_theme = "furo"

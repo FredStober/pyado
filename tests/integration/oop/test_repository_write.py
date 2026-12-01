@@ -2,7 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import datetime
+import datetime as dt
 import uuid
 
 from pyado.oop import (
@@ -226,8 +226,7 @@ def test_write_branch_and_pr(
         [
             AddFile(
                 unique_file,
-                "OOP smoke test\nTimestamp: "
-                f"{datetime.datetime.now(datetime.UTC).isoformat()}\n",
+                f"OOP smoke test\nTimestamp: {dt.datetime.now(dt.UTC).isoformat()}\n",
             )
         ],
     )

@@ -347,6 +347,7 @@ class WorkItem:
             link_type, other.project.api_call, other.id, comment
         )
         _work_item.add_work_item_link(self._api_call, relation)
+        self._info = None
 
     def create_child(
         self,
@@ -403,6 +404,7 @@ class WorkItem:
             comment=comment,
         )
         _work_item.add_work_item_link(self._api_call, relation)
+        self._info = None
 
     def link_build(
         self,
@@ -418,6 +420,7 @@ class WorkItem:
         """
         relation = _work_item.WorkItemLink.build(build.id, comment=comment)
         _work_item.add_work_item_link(self._api_call, relation)
+        self._info = None
 
     def link_commit(
         self,
@@ -440,6 +443,7 @@ class WorkItem:
             comment=comment,
         )
         _work_item.add_work_item_link(self._api_call, relation)
+        self._info = None
 
     # ------------------------------------------------------------------
     # Relation navigation
@@ -657,12 +661,19 @@ class WorkItem:
         if fields:
             self.update(fields)
 
-    def delete(self) -> None:
-        """Soft-delete this work item.
+    def delete(self, *, destroy: bool = False) -> None:
+        """Delete this work item.
 
-        The item can be restored from the ADO Recycle Bin within 30 days.
+        By default this is a soft delete: the item can be restored from the
+        ADO Recycle Bin within 30 days.
+
+        Args:
+            destroy: ``True`` to destroy the item permanently (it never
+                reaches the Recycle Bin and cannot be restored).
         """
-        raw.delete_work_item(self._api_call)
+        if not destroy:
+            _ = self.info  # Keep the ID available for a later restore().
+        raw.delete_work_item(self._api_call, destroy=destroy)
 
     def restore(self) -> None:
         """Restore this work item from the Recycle Bin.

@@ -25,6 +25,14 @@ from pyado.raw import (
     TeamFieldSettings,
     TeamFieldValue,
     TeamId,
+    TestCaseAddRequest,
+    TestCaseInfo,
+    TestPlanCreateRequest,
+    TestPlanId,
+    TestPlanInfo,
+    TestSuiteCreateRequest,
+    TestSuiteId,
+    TestSuiteInfo,
     TextFormat,
     WorkItemBatchRequest,
     WorkItemExpand,
@@ -612,3 +620,167 @@ class ProjectBoards:
     def list_work_item_type_categories(self) -> list[WorkItemTypeCategoryInfo]:
         """Return all work item type category definitions as a list."""
         return list(self.iter_work_item_type_categories())
+
+    # ------------------------------------------------------------------
+    # Test plans
+    # ------------------------------------------------------------------
+
+    def iter_test_plans(
+        self, *, owner: str | None = None, active_only: bool = False
+    ) -> Iterator[TestPlanInfo]:
+        """Iterate over the test plans of the project.
+
+        Args:
+            owner: Only plans of this owner.
+            active_only: Only active plans.
+
+        Yields:
+            TestPlanInfo for each plan.
+        """
+        yield from raw.iter_test_plans(
+            self._project.api_call, owner=owner, active_only=active_only
+        )
+
+    def list_test_plans(
+        self, *, owner: str | None = None, active_only: bool = False
+    ) -> list[TestPlanInfo]:
+        """Return the test plans of the project as a list."""
+        return list(self.iter_test_plans(owner=owner, active_only=active_only))
+
+    def get_test_plan(self, plan_id: TestPlanId) -> TestPlanInfo:
+        """Return one test plan.
+
+        Args:
+            plan_id: Numeric plan id.
+
+        Returns:
+            TestPlanInfo of the plan.
+        """
+        return raw.get_test_plan(self._project.api_call, plan_id)
+
+    def iter_test_suites(
+        self, plan_id: TestPlanId, *, as_tree: bool = False
+    ) -> Iterator[TestSuiteInfo]:
+        """Iterate over the test suites of a plan.
+
+        Args:
+            plan_id: Numeric plan id.
+            as_tree: Return the suites nested through ``children``.
+
+        Yields:
+            TestSuiteInfo for each suite.
+        """
+        yield from raw.iter_test_suites(
+            self._project.api_call, plan_id, as_tree=as_tree
+        )
+
+    def list_test_suites(
+        self, plan_id: TestPlanId, *, as_tree: bool = False
+    ) -> list[TestSuiteInfo]:
+        """Return the test suites of a plan as a list."""
+        return list(self.iter_test_suites(plan_id, as_tree=as_tree))
+
+    def iter_test_cases(
+        self, plan_id: TestPlanId, suite_id: TestSuiteId
+    ) -> Iterator[TestCaseInfo]:
+        """Iterate over the test cases of a suite.
+
+        Args:
+            plan_id: Numeric plan id.
+            suite_id: Numeric suite id.
+
+        Yields:
+            TestCaseInfo for each test case.
+        """
+        yield from raw.iter_test_cases(self._project.api_call, plan_id, suite_id)
+
+    def list_test_cases(
+        self, plan_id: TestPlanId, suite_id: TestSuiteId
+    ) -> list[TestCaseInfo]:
+        """Return the test cases of a suite as a list."""
+        return list(self.iter_test_cases(plan_id, suite_id))
+
+    def create_test_plan(self, request: TestPlanCreateRequest) -> TestPlanInfo:
+        """Create a test plan (needs the Test Plans access level).
+
+        Note:
+            **Not covered by the live test suite.**  Needs the Azure DevOps
+            *Test Plans* licence, which the test organisation does not have;
+            see :func:`pyado.raw.post_test_plan`.
+
+        Args:
+            request: Plan name, paths and dates.
+
+        Returns:
+            TestPlanInfo of the new plan including its root suite.
+        """
+        return raw.post_test_plan(self._project.api_call, request)
+
+    def delete_test_plan(self, plan_id: TestPlanId) -> None:
+        """Delete a test plan together with its suites.
+
+        Note:
+            **Not covered by the live test suite.**  Needs the Azure DevOps
+            *Test Plans* licence, which the test organisation does not have;
+            see :func:`pyado.raw.delete_test_plan`.
+
+        Args:
+            plan_id: Numeric plan id.
+        """
+        raw.delete_test_plan(self._project.api_call, plan_id)
+
+    def create_test_suite(
+        self, plan_id: TestPlanId, request: TestSuiteCreateRequest
+    ) -> TestSuiteInfo:
+        """Create a test suite in a plan.
+
+        Note:
+            **Not covered by the live test suite.**  Needs the Azure DevOps
+            *Test Plans* licence, which the test organisation does not have;
+            see :func:`pyado.raw.post_test_suite`.
+
+        Args:
+            plan_id: Numeric plan id.
+            request: Suite type, name and parent suite.
+
+        Returns:
+            TestSuiteInfo of the new suite.
+        """
+        return raw.post_test_suite(self._project.api_call, plan_id, request)
+
+    def delete_test_suite(self, plan_id: TestPlanId, suite_id: TestSuiteId) -> None:
+        """Delete a test suite.
+
+        Note:
+            **Not covered by the live test suite.**  Needs the Azure DevOps
+            *Test Plans* licence, which the test organisation does not have;
+            see :func:`pyado.raw.delete_test_suite`.
+
+        Args:
+            plan_id: Numeric plan id.
+            suite_id: Numeric suite id.
+        """
+        raw.delete_test_suite(self._project.api_call, plan_id, suite_id)
+
+    def add_test_cases(
+        self,
+        plan_id: TestPlanId,
+        suite_id: TestSuiteId,
+        requests: list[TestCaseAddRequest],
+    ) -> list[TestCaseInfo]:
+        """Add existing Test Case work items to a static suite.
+
+        Note:
+            **Not covered by the live test suite.**  Needs the Azure DevOps
+            *Test Plans* licence, which the test organisation does not have;
+            see :func:`pyado.raw.post_test_cases`.
+
+        Args:
+            plan_id: Numeric plan id.
+            suite_id: Numeric suite id.
+            requests: One item per Test Case work item.
+
+        Returns:
+            TestCaseInfo for every added test case.
+        """
+        return raw.post_test_cases(self._project.api_call, plan_id, suite_id, requests)

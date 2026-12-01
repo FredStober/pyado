@@ -106,6 +106,7 @@ Obtained via `Organization.get_project` / `Organization.iter_projects`.
 | `.start_build(definition_id, *, source_branch, source_version, parameters)` | `-> Build` | Queue a new build |
 | `.iter_pipeline_definitions()` | `-> Iterator[PipelineDefinitionInfo]` | Classic build pipeline definitions |
 | `.iter_pipelines()` | `-> Iterator[Pipeline]` | Pipelines v2 definitions |
+| `.create_pipeline(name, *, repository, yaml_path, branch, folder=None, queue=None, report_build_status=False)` | `-> Pipeline` | Create a YAML pipeline definition |
 | `.get_pipeline(pipeline_id)` | `(int) -> Pipeline` | Single Pipeline v2 definition |
 | `.get_pipeline_by_name(name)` | `(str) -> Pipeline` | Pipeline v2 definition by name (case-sensitive) |
 | `.iter_pending_approvals()` | `-> Iterator[PipelineApproval]` | Pending environment approvals |
@@ -268,7 +269,7 @@ Obtained via `Project.get_work_item`, `Project.iter_work_items`, `Project.create
 | `.refresh(expand)` | `-> None` | Re-fetch work item info |
 | `.update(fields, *, multiline_fields_format)` | `-> None` | Update fields |
 | `.move(*, iteration_path, area_path)` | `-> None` | Move to different iteration/area |
-| `.delete()` | `-> None` | Soft-delete the work item |
+| `.delete(*, destroy=False)` | `-> None` | Soft-delete the work item; `destroy=True` removes it permanently |
 | `.get_tags()` | `-> list[str]` | Tags currently set |
 | `.add_tag(tag)` | `(str) -> list[str]` | Add a tag; returns updated list |
 | `.remove_tag(tag)` | `(str) -> list[str]` | Remove a tag; returns updated list |
@@ -326,7 +327,15 @@ Obtained via `Project.get_build`, `Project.iter_builds`, `Project.start_build`.
 | `.update(status)` | `(BuildStatus) -> None` | Update build status |
 | `.cancel()` | `-> None` | Request cancellation (Build API) |
 | `.cancel_run()` | `-> PipelineRunInfo` | Request cancellation (Pipelines v2 API) |
+| `.force_cancel()` | `-> Build` | Unstick a `cancelling` build (second cancel request completes it) |
+| `.iter_previous_attempt_records(record, *, attempt=None)` / `.list_...` | `-> BuildRecordInfo` | Records of an earlier attempt of a retried record (sub-timeline) |
 | `.retry()` | `-> Build` | Queue new build with same definition/branch |
+| `.retry_stage(stage, *, force_all_jobs=False)` | `-> None` | Retry one stage (new record ids, `attempt=2`) |
+| `.cancel_stage(stage)` | `-> None` | Cancel one stage |
+| `.iter_leases()` / `.list_leases()` | `-> BuildRetentionLease` | Retention leases of the build |
+| `.delete_leases(lease_ids=None)` | `-> list[int]` | Delete leases (all by default) |
+| `.delete(*, remove_leases=False)` / `.deleted` | `-> None` / `bool` | Delete the build; check `deleted`, not a 404 |
+| `.iter_plan_timelines()` / `.add_plan_timeline(id=None)` | `-> PlanTimelineInfo` / `UUID` | Timelines of the build's plan |
 | `.iter_artifacts()` | `-> Iterator[BuildArtifact]` | Published artifacts |
 | `.iter_tags()` | `-> Iterator[str]` | Tags on the build |
 | `.add_tag(tag)` | `(str) -> list[str]` | Add a tag |
@@ -370,6 +379,7 @@ TimelineSession.from_tokens(*, org_name, project_id, build_id, admin_token, syst
 .resolve_task(display_name) -> TimelineTarget
 .find(name, *, under=None) -> TimelineTarget
 .native_phase(step) -> TimelineTarget
+.refresh_native() -> None   # re-read native records for the overwrite guard
 .record_id(key, *, attempt=1) -> UUID
 
 .create_job(name, *, under, key=None, attempt=1, state=..., icon=StatusIcon.COLOURED, order=None) -> TimelineTarget
@@ -402,6 +412,8 @@ Obtained via `Project.get_pipeline`, `Project.iter_pipelines`, or `Build.pipelin
 | `.get_run(run_id)` | `(int) -> PipelineRun` | Single run by ID |
 | `.get_latest_run()` | `-> PipelineRun \| None` | Most recent run |
 | `.start_run(*, resources, variables, template_parameters, stages_to_skip)` | `-> PipelineRun` | Trigger new run |
+| `.preview(*, branch, template_parameters, stages_to_skip)` | `-> str` | Compile the YAML without running (final YAML) |
+| `.delete()` | `-> bool` | Delete the definition (`False` if already gone) |
 | `.cancel_run(run_id)` | `(int) -> PipelineRunInfo` | Cancel an in-progress run |
 | `.authorize_resource(resource_type, resource_id, *, authorized)` | `-> PipelineResourcePermissions` | Grant/revoke resource access |
 
@@ -811,6 +823,23 @@ iter_pipelines(project_api_call, *, order_by) -> Iterator[PipelineInfo]
 get_pipeline(project_api_call, pipeline_id, *, pipeline_version) -> PipelineInfo
     # Single pipeline definition.
 
+post_pipeline_preview(project_api_call, pipeline_id, request=None) -> PipelinePreviewInfo
+    # Compile the YAML without running it (previewRun); .final_yaml.
+    # Pick the branch with PipelineRunRequest(resources=make_run_resources("main")).
+
+get_build_definition(project_api_call, definition_id) -> PipelineDefinitionInfo
+post_build_definition(project_api_call, BuildDefinitionCreateRequest) -> PipelineDefinitionInfo
+    # Create a YAML definition (process.type=2).
+delete_build_definition(project_api_call, definition_id) -> bool
+    # False when already gone (404).  Never under a running build.
+
+iter_build_leases(build_api_call) / list_build_leases(...) -> BuildRetentionLease
+delete_build_leases(project_api_call, lease_ids) -> None
+delete_build(build_api_call) -> None
+    # 400 TF900561 while leases exist, 403 while running; check BuildDetails.deleted.
+patch_build_stage(build_api_call, stage_ref_name, BuildStageState, *, force_retry_all_jobs=None)
+    # Retry or cancel one stage.
+
 iter_pipeline_runs(project_api_call, pipeline_id) -> Iterator[PipelineRunInfo]
     # All runs of a pipeline.
 
@@ -847,11 +876,54 @@ post_job_event(plan_api_call, payload: JobEventPayload) -> None
 patch_timeline_records(timeline_api_call, payload: TimelineRecordsUpdatePayload) -> None
     # Update timeline records.
 
+post_environment(project_api_call, EnvironmentRequest) -> EnvironmentInfo
+    # Create a pipeline environment (authorise pipelines via patch_pipeline_permission).
+
+delete_environment(project_api_call, environment_id) -> None
+    # Delete a pipeline environment.
+
+delete_work_item(work_item_api_call, *, destroy=False) -> None
+    # Soft-delete a work item; destroy=True deletes it permanently.
+
 iter_approvals(project_api_call, state) -> Iterator[PipelineApproval]
     # Pipeline environment approvals.
 
 patch_approvals(project_api_call, updates: list[PipelineApprovalUpdateRequest]) -> None
     # Patch one or more approvals.
+```
+
+---
+
+### Test Plans / Releases / Audit
+
+```python
+iter_test_plans(project_api_call, *, owner, active_only) -> Iterator[TestPlanInfo]   # list_test_plans
+get_test_plan(project_api_call, plan_id) -> TestPlanInfo
+iter_test_suites(project_api_call, plan_id, *, as_tree) -> Iterator[TestSuiteInfo]   # list_test_suites
+iter_test_cases(project_api_call, plan_id, suite_id) -> Iterator[TestCaseInfo]       # list_test_cases
+iter_project_test_runs(project_api_call, *, top, state) -> Iterator[TestRunInfo]     # list_project_test_runs
+
+# Test plan WRITES need the Test Plans licence; not covered by the live test suite
+# (the test organisation has none, HTTP 403), unit-tested against mocks only.
+post_test_plan(project_api_call, TestPlanCreateRequest) -> TestPlanInfo
+delete_test_plan(project_api_call, plan_id) -> None
+post_test_suite(project_api_call, plan_id, TestSuiteCreateRequest) -> TestSuiteInfo
+delete_test_suite(project_api_call, plan_id, suite_id) -> None
+post_test_cases(project_api_call, plan_id, suite_id, [TestCaseAddRequest]) -> list[TestCaseInfo]
+delete_test_case(project_api_call, work_item_id) -> None   # DELETE test/testcases/{id}
+
+# vsrm.dev.azure.com (host switched via ApiCall.with_host)
+iter_releases(project_api_call, *, definition_id, status, top) -> Iterator[ReleaseInfo]  # list_releases
+get_release(project_api_call, release_id) -> ReleaseInfo
+post_release(project_api_call, ReleaseStartRequest) -> ReleaseInfo
+patch_release_environment(project_api_call, release_id, env_id, ReleaseEnvironmentUpdate) -> ReleaseEnvironmentInfo
+iter_release_definitions(project_api_call, *, search_text, top) -> Iterator[ReleaseDefinitionInfo]
+
+# auditservice.dev.azure.com, org-level call
+iter_audit_log(org_api_call, *, start_time, end_time, batch_size, skip_aggregation) -> Iterator[AuditLogEntry]
+iter_audit_streams(org_api_call) -> Iterator[AuditStreamInfo]   # list_audit_log / list_audit_streams
+post_audit_stream(org_api_call, AuditStreamCreateRequest, *, days_to_backfill=0) -> AuditStreamInfo
+    # needs a real Splunk / Event Hubs / Log Analytics target: not covered by the live test suite
 ```
 
 ---

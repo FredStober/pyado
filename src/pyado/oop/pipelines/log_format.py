@@ -19,7 +19,7 @@ exist instead of plain string formatting:
 # SPDX-License-Identifier: MIT
 
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Generator, Iterable
 from contextlib import contextmanager
 from enum import StrEnum
 
@@ -207,7 +207,7 @@ class LogLines:
         self._lines.append(command(text))
 
     @contextmanager
-    def group(self, title: str) -> Iterator[None]:
+    def group(self, title: str) -> Generator[None]:
         """Open a group and always close it, even if the body raises.
 
         Args:

@@ -603,3 +603,12 @@ class TestJsonPatchAdd:
         assert dumped["op"] == "add"
         assert dumped["path"] == "/fields/key"
         assert dumped["value"] == 42
+
+
+def test_with_host_keeps_path_and_session() -> None:
+    """with_host swaps only the host."""
+    call = ApiCall(url="https://dev.azure.com/org/proj/_apis", parameters={"a": 1})
+    other = call.with_host("vsrm.dev.azure.com")
+    assert other.url.unicode_string() == "https://vsrm.dev.azure.com/org/proj/_apis"
+    assert other.session is call.session
+    assert other.parameters == {"a": 1}

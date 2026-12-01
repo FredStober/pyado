@@ -901,6 +901,23 @@ class TestWorkItem:
         mock_link.assert_called_once()
         mock_add.assert_called_once()
 
+    def test_links_invalidate_cached_relations(self) -> None:
+        """Adding a link drops the cache so relations are re-read (not stale)."""
+        for method, builder, args in (
+            ("add_link", "wi_link", (_make_wi(20), WorkItemRelationType.CHILD)),
+            ("link_pull_request", "pull_request", (_make_pr(),)),
+            ("link_build", "build", (_make_build(),)),
+            ("link_commit", "commit", (_make_repo(), "abc123")),
+        ):
+            wi = _make_wi()
+            assert wi._info is not None
+            with (
+                patch(f"pyado.oop.boards.work_item._work_item.WorkItemLink.{builder}"),
+                patch("pyado.oop.boards.work_item._work_item.add_work_item_link"),
+            ):
+                getattr(wi, method)(*args)
+            assert wi._info is None, method
+
     def test_iter_linked_work_items_yields_wi_relations(self) -> None:
         wi = _make_wi(10)
         assert wi._info is not None
@@ -1015,7 +1032,13 @@ class TestWorkItem:
         wi = _make_wi(10)
         with patch("pyado.oop.boards.work_item.raw.delete_work_item") as mock_del:
             wi.delete()
-        mock_del.assert_called_once_with(wi._api_call)
+        mock_del.assert_called_once_with(wi._api_call, destroy=False)
+
+    def test_delete_destroy_delegates_to_raw(self) -> None:
+        wi = _make_wi(10)
+        with patch("pyado.oop.boards.work_item.raw.delete_work_item") as mock_del:
+            wi.delete(destroy=True)
+        mock_del.assert_called_once_with(wi._api_call, destroy=True)
 
     def test_update_comment_returns_comment(self) -> None:
         wi = _make_wi(10)

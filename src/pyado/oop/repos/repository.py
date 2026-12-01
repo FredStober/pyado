@@ -2,8 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import time
 from collections.abc import Iterator
+from time import monotonic, sleep
 from typing import TYPE_CHECKING
 
 from pyado import raw
@@ -1438,12 +1438,12 @@ class Repository:
         """
         response = self.start_merge(source, target)
         operation_id = response.merge_operation_id
-        deadline = time.monotonic() + timeout
+        deadline = monotonic() + timeout
         while response.status == GitMergeStatus.QUEUED:
-            if time.monotonic() >= deadline:
+            if monotonic() >= deadline:
                 msg = f"Merge operation {operation_id} still queued after {timeout}s."
                 raise TimeoutError(msg)
-            time.sleep(poll_interval)
+            sleep(poll_interval)
             if operation_id is not None:
                 response = self.get_merge_status(operation_id)
         return response.status == GitMergeStatus.COMPLETED

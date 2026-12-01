@@ -13,6 +13,8 @@ from pyado.raw import (
     EnvironmentCheckInfo,
     EnvironmentDeploymentRecord,
     EnvironmentInfo,
+    EnvironmentRequest,
+    delete_environment,
     get_environment,
     get_environment_api_call,
     iter_environment_checks,
@@ -20,8 +22,36 @@ from pyado.raw import (
     list_environment_checks,
     list_environment_deployments,
     list_environments,
+    post_environment,
 )
 from tests.conftest import _make_mock_response
+
+
+class TestCreateDeleteEnvironment:
+    @staticmethod
+    def test_post_environment_sends_body(api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response({"id": 4, "name": "smoke-env"})
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            info = post_environment(
+                api_call, EnvironmentRequest(name="smoke-env", description="d")
+            )
+        assert info.id == 4
+        assert mock_req.call_args.args[0] == "POST"
+        assert mock_req.call_args.kwargs["json"] == {
+            "name": "smoke-env",
+            "description": "d",
+        }
+
+    @staticmethod
+    def test_delete_environment_sends_delete(api_call: ApiCall) -> None:
+        with patch.object(
+            requests.Session, "request", return_value=_make_mock_response()
+        ) as mock_req:
+            delete_environment(api_call, 4)
+        assert mock_req.call_args.args[0] == "DELETE"
+        assert "environments/4" in mock_req.call_args.kwargs.get("url", "")
 
 
 class TestListEnvironments:

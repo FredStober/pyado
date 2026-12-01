@@ -46,8 +46,11 @@ keywords = ["azure", "devops", "ado", "api", "pydantic", "azure-devops"]
 license = "MIT"
 name = "pyado"
 readme = "README.md"
-requires-python = ">=3.11"
-version = "0.15.0"
+# >=3.11.5 because soupsieve (pulled in by beautifulsoup4 via the docs group)
+# only ships fixed releases (>=3.0.2) for Python >=3.11.5; older patch
+# releases would be locked to the vulnerable soupsieve 2.10.
+requires-python = ">=3.11.5"
+version = "0.16.0"
 
 [project.optional-dependencies]
 azure = ["azure-core>=1.41.0"]

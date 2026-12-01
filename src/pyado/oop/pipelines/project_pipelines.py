@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from collections.abc import Iterator
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from pyado import raw
@@ -28,6 +29,19 @@ from pyado.raw import (
     PipelineDefinitionInfo,
     PipelineId,
     PipelineRunId,
+    ReleaseDefinitionExpands,
+    ReleaseDefinitionId,
+    ReleaseDefinitionInfo,
+    ReleaseDefinitionQueryOrder,
+    ReleaseEnvironmentId,
+    ReleaseEnvironmentInfo,
+    ReleaseEnvironmentUpdate,
+    ReleaseExpands,
+    ReleaseId,
+    ReleaseInfo,
+    ReleaseQueryOrder,
+    ReleaseStartRequest,
+    ReleaseStatus,
     ServiceEndpointCreateRequest,
     ServiceEndpointId,
     TaskGroupCreateRequest,
@@ -38,6 +52,7 @@ from pyado.raw import (
 
 if TYPE_CHECKING:
     from pyado.oop.project import Project
+    from pyado.oop.repos.repository import Repository
 
 
 class ProjectPipelines:
@@ -79,6 +94,59 @@ class ProjectPipelines:
         """
         for info in raw.iter_pipelines(self._project.api_call):
             yield Pipeline(self._project, info.id, info.name, info)
+
+    def create_pipeline(
+        self,
+        name: str,
+        *,
+        repository: "Repository",
+        yaml_path: str,
+        branch: str,
+        folder: str | None = None,
+        queue: AgentQueue | None = None,
+        report_build_status: bool = False,
+    ) -> Pipeline:
+        """Create a YAML pipeline definition.
+
+        Args:
+            name: Pipeline name.
+            repository: Azure Repos repository that holds the YAML file.
+            yaml_path: Path of the YAML file in the repository.
+            branch: Default branch (short or full ref).
+            folder: Pipeline folder path as ADO writes it; the root by default.
+            queue: Agent queue of the definition.  The first queue of the
+                project when omitted.
+            report_build_status: Show the build status badge on the repo.
+
+        Returns:
+            Pipeline wrapping the new definition.
+
+        Raises:
+            LookupError: If no *queue* was given and the project has none.
+        """
+        if queue is None:
+            first = next(self.iter_agent_queues(), None)
+            if first is None:
+                message = "project has no agent queue"
+                raise LookupError(message)
+            queue = first
+        default_branch = (
+            branch if branch.startswith("refs/") else f"refs/heads/{branch}"
+        )
+        request = raw.BuildDefinitionCreateRequest(
+            name=name,
+            path=folder if folder is not None else "\\",
+            queue=raw.BuildDefinitionQueue(id=queue.id),
+            process=raw.BuildDefinitionProcess(yaml_filename=yaml_path),
+            repository=raw.BuildDefinitionRepository(
+                id=str(repository.id),
+                name=repository.name,
+                default_branch=default_branch,
+                properties={"reportBuildStatus": str(report_build_status).lower()},
+            ),
+        )
+        info = raw.post_build_definition(self._project.api_call, request)
+        return Pipeline(self._project, info.id, info.name)
 
     def get_pipeline(self, name: str) -> Pipeline:
         """Return a pipeline by name.
@@ -425,6 +493,31 @@ class ProjectPipelines:
             env_api_call = raw.get_environment_api_call(self._project.api_call, info.id)
             yield Environment(self._project, env_api_call, info)
 
+    def create_environment(
+        self, name: str, *, description: str | None = None
+    ) -> Environment:
+        """Create a pipeline environment.
+
+        A pipeline must be authorised for the environment before its
+        deployment job can run, otherwise the job waits at
+        ``Checkpoint.Authorization``.  Use
+        :meth:`Pipeline.authorize_resource` with
+        ``PipelineResourceType.ENVIRONMENT`` and ``str(environment.id)``.
+
+        Args:
+            name: Environment name.
+            description: Optional description.
+
+        Returns:
+            Environment wrapping the newly created environment.
+        """
+        info = raw.post_environment(
+            self._project.api_call,
+            raw.EnvironmentRequest(name=name, description=description or ""),
+        )
+        env_api_call = raw.get_environment_api_call(self._project.api_call, info.id)
+        return Environment(self._project, env_api_call, info)
+
     def get_environment_by_id(self, environment_id: EnvironmentId) -> Environment:
         """Return a pipeline environment by numeric ID.
 
@@ -729,4 +822,199 @@ class ProjectPipelines:
             description=description,
             var_group_type=var_group_type,
             provider_data=provider_data,
+        )
+
+    # ------------------------------------------------------------------
+    # Classic releases (vsrm.dev.azure.com)
+    # ------------------------------------------------------------------
+
+    def iter_releases(
+        self,
+        *,
+        definition_id: ReleaseDefinitionId | None = None,
+        status: ReleaseStatus | None = None,
+        top: int | None = None,
+        expand: ReleaseExpands | None = None,
+        created_by: str | None = None,
+        min_created_time: datetime | None = None,
+        max_created_time: datetime | None = None,
+        query_order: ReleaseQueryOrder | None = None,
+        search_text: str | None = None,
+        source_branch: str | None = None,
+    ) -> Iterator[ReleaseInfo]:
+        """Iterate over classic releases, newest first by default.
+
+        Args:
+            definition_id: Only releases of this definition.
+            status: Only releases with this status.
+            top: Page size.
+            expand: Sub-resource to include in each release.
+            created_by: Only releases created by this identity.
+            min_created_time: Only releases created at or after this time.
+            max_created_time: Only releases created at or before this time.
+            query_order: Sort order.
+            search_text: Only releases whose name contains this text.
+            source_branch: Only releases built from this source branch.
+
+        Yields:
+            ReleaseInfo for each release.
+        """
+        yield from raw.iter_releases(
+            self._project.api_call,
+            definition_id=definition_id,
+            status=status,
+            top=top,
+            expand=expand,
+            created_by=created_by,
+            min_created_time=min_created_time,
+            max_created_time=max_created_time,
+            query_order=query_order,
+            search_text=search_text,
+            source_branch=source_branch,
+        )
+
+    def list_releases(
+        self,
+        *,
+        definition_id: ReleaseDefinitionId | None = None,
+        status: ReleaseStatus | None = None,
+        top: int | None = None,
+        expand: ReleaseExpands | None = None,
+        created_by: str | None = None,
+        min_created_time: datetime | None = None,
+        max_created_time: datetime | None = None,
+        query_order: ReleaseQueryOrder | None = None,
+        search_text: str | None = None,
+        source_branch: str | None = None,
+    ) -> list[ReleaseInfo]:
+        """Return classic releases as a list."""
+        return list(
+            self.iter_releases(
+                definition_id=definition_id,
+                status=status,
+                top=top,
+                expand=expand,
+                created_by=created_by,
+                min_created_time=min_created_time,
+                max_created_time=max_created_time,
+                query_order=query_order,
+                search_text=search_text,
+                source_branch=source_branch,
+            )
+        )
+
+    def get_release(
+        self, release_id: ReleaseId, *, expand: ReleaseExpands | None = None
+    ) -> ReleaseInfo:
+        """Return one classic release.
+
+        Args:
+            release_id: Numeric release id.
+            expand: Sub-resource to include (e.g. approvals or tags).
+
+        Returns:
+            ReleaseInfo of the release.
+        """
+        return raw.get_release(self._project.api_call, release_id, expand=expand)
+
+    def delete_release(self, release_id: ReleaseId) -> None:
+        """Delete a release (fails while a stage is pending or in progress).
+
+        Args:
+            release_id: Numeric release id.
+        """
+        raw.delete_release(self._project.api_call, release_id)
+
+    def delete_release_definition(self, definition_id: ReleaseDefinitionId) -> None:
+        """Delete a release definition (delete its releases first).
+
+        Args:
+            definition_id: Numeric release definition id.
+        """
+        raw.delete_release_definition(self._project.api_call, definition_id)
+
+    def create_release(self, request: ReleaseStartRequest) -> ReleaseInfo:
+        """Create a release from a release definition.
+
+        Args:
+            request: Release start metadata.
+
+        Returns:
+            ReleaseInfo of the new release.
+        """
+        return raw.post_release(self._project.api_call, request)
+
+    def update_release_environment(
+        self,
+        release_id: ReleaseId,
+        environment_id: ReleaseEnvironmentId,
+        request: ReleaseEnvironmentUpdate,
+    ) -> ReleaseEnvironmentInfo:
+        """Update a release environment (e.g. start a deployment).
+
+        Args:
+            release_id: Numeric release id.
+            environment_id: Numeric release environment id.
+            request: New status and optional comment.
+
+        Returns:
+            ReleaseEnvironmentInfo after the update.
+        """
+        return raw.patch_release_environment(
+            self._project.api_call, release_id, environment_id, request
+        )
+
+    def iter_release_definitions(
+        self,
+        *,
+        search_text: str | None = None,
+        top: int | None = None,
+        expand: ReleaseDefinitionExpands | None = None,
+        query_order: ReleaseDefinitionQueryOrder | None = None,
+        path: str | None = None,
+        exact_name_match: bool = False,
+    ) -> Iterator[ReleaseDefinitionInfo]:
+        """Iterate over classic release definitions.
+
+        Args:
+            search_text: Only definitions whose name contains this text.
+            top: Page size.
+            expand: Sub-resource to include in each definition.
+            query_order: Sort order.
+            path: Only definitions in this folder path.
+            exact_name_match: Match ``search_text`` exactly.
+
+        Yields:
+            ReleaseDefinitionInfo for each definition.
+        """
+        yield from raw.iter_release_definitions(
+            self._project.api_call,
+            search_text=search_text,
+            top=top,
+            expand=expand,
+            query_order=query_order,
+            path=path,
+            exact_name_match=exact_name_match,
+        )
+
+    def list_release_definitions(
+        self,
+        *,
+        search_text: str | None = None,
+        top: int | None = None,
+        expand: ReleaseDefinitionExpands | None = None,
+        query_order: ReleaseDefinitionQueryOrder | None = None,
+        path: str | None = None,
+        exact_name_match: bool = False,
+    ) -> list[ReleaseDefinitionInfo]:
+        """Return classic release definitions as a list."""
+        return list(
+            self.iter_release_definitions(
+                search_text=search_text,
+                top=top,
+                expand=expand,
+                query_order=query_order,
+                path=path,
+                exact_name_match=exact_name_match,
+            )
         )

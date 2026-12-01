@@ -543,6 +543,9 @@ wi.move(iteration_path="MyProject\\Sprint 42", area_path="MyProject\\Team A")
 
 # Delete (soft — restorable from Recycle Bin for 30 days)
 wi.delete()
+
+# Destroy permanently (skips the Recycle Bin; cannot be undone)
+wi.delete(destroy=True)
 ```
 
 ### Build
@@ -586,6 +589,37 @@ build.refresh()
 # Lifecycle
 build.cancel()
 build.cancel_run()  # cancel via Pipelines v2; returns PipelineRunInfo
+# A build stuck in "cancelling" (agent gone) completes when the cancel request
+# is sent a second time; force_cancel() re-reads the build and sends it again.
+build.force_cancel()
+
+# Records of an EARLIER attempt of a retried stage/job live in a sub-timeline
+# (they are no longer in the root timeline); follow previous_attempts:
+retried = build.find_task(lambda r: bool(r.previous_attempts))
+if retried is not None:
+    old_records = build.list_previous_attempt_records(retried)  # latest earlier
+    first_try = build.list_previous_attempt_records(retried, attempt=1)
+
+# Retry or cancel ONE stage (the stage and its dependents get new record
+# ids and attempt=2; build.retry() above queues a whole new build instead)
+build.retry_stage("deploy", force_all_jobs=True)
+build.cancel_stage("deploy")
+
+# Retention leases and deleting a build.  A *successful* run holds two
+# leases (failed or canceled runs none); ADO refuses to delete a build while
+# leases exist (HTTP 400 TF900561) or while it runs (HTTP 403).  Only remove
+# leases of builds you own.
+for lease in build.iter_leases():
+    print(lease.lease_id, lease.owner_id)
+build.delete(remove_leases=True)
+assert build.deleted  # a deleted build still answers GET with deleted=true
+
+# Plan timelines: the root timeline (id == plan id) plus extra ones, e.g. the
+# one task.logdetail records go to.  Records in an extra timeline are not
+# drawn in the build's tree.
+for timeline in build.iter_plan_timelines():
+    print(timeline.id)
+new_timeline_id = build.add_plan_timeline()
 
 # Tags
 build.add_tag("release-candidate")
@@ -632,6 +666,25 @@ To report progress of an external task into a build's timeline, see
 ### Pipeline
 
 ```python
+# Create a YAML pipeline from a file in a repository.  The queue defaults to
+# the project's first agent queue (proj.pipelines.iter_agent_queues()).
+pipeline = proj.pipelines.create_pipeline(
+    "my-pipeline",
+    repository=repo,
+    yaml_path="/ci/pipeline.yml",
+    branch="main",
+    report_build_status=True,
+)
+
+# Compile the YAML without running it: returns the final YAML with templates
+# expanded.  A template error raises AzureDevOpsBadRequestError.
+final_yaml = pipeline.preview(branch="feature/x", template_parameters={"env": "dev"})
+
+# Delete the definition (False if it was already gone).  Never delete a
+# definition under a running build: the build then stays "cancelling" for
+# 16-85 minutes.  Cancel it and wait for "completed" first.
+pipeline.delete()
+
 pipeline = proj.pipelines.get_pipeline("deploy-prod")  # by name
 pipeline = proj.pipelines.get_pipeline_by_id(99)  # by numeric ID
 print(pipeline.id, pipeline.name)
@@ -858,6 +911,12 @@ for env in proj.pipelines.iter_environments():
 
 env = proj.pipelines.get_environment("production")
 
+# Create and delete an environment.  A pipeline must be authorised for it
+# (else its deployment job waits at Checkpoint.Authorization):
+env = proj.pipelines.create_environment("staging", description="Staging slot")
+pipeline.authorize_resource(PipelineResourceType.ENVIRONMENT, str(env.id))
+env.delete()
+
 # Approval gate checks
 for check in env.iter_checks():
     print(check.type.name, check.settings)
@@ -866,6 +925,16 @@ for check in env.iter_checks():
 for record in env.iter_deployments(top=10):
     print(record.id, record.result)
 ```
+
+> **Measured 2026-11-27 (Environments tab):** deployment records cannot be
+> written.  `POST` and `PUT` on `environments/{id}/environmentdeploymentrecords`
+> answer "does not support http method".  Only a `deployment:` job fills the
+> list: a new record appears with the build as `owner`, the stage and job name
+> and the times, and the run finishes it.  An environment itself can be created
+> with `POST distributedtask/environments` (`{"name": ..., "description": ...}`,
+> pyado has no wrapper).  A pipeline must be authorised for the environment
+> (`patch_pipeline_permission` with `PipelineResourceType.ENVIRONMENT`) or the
+> deployment job waits at "Checkpoint.Authorization" (`inProgress`) until it is.
 
 ### Pipeline library — secure files
 
@@ -1319,6 +1388,14 @@ patch_work_item(
 
 > **OOP shortcut:** `wi.link_pull_request(pr)` constructs the artifact URL and
 > patches the relation automatically.
+
+**Linking a build** (`wi.link_build(build)`, relation
+`vstfs:///Build/Build/{id}`, name `Build`).  Measured 2026-11-27: the link is
+stored on the work item (`rel` `ArtifactLink`) and the build's own
+`build/builds/{id}/workitems` endpoint (`build.iter_work_item_ids()`) lists the
+work item right away, although the build has no commit that mentions it.  So the
+REST view of "related work items" of a build does include ArtifactLinks.  The
+count shown on the portal Summary page was not compared (no browser).
 
 ### Sprint iterations
 
@@ -2178,6 +2255,10 @@ Things to know:
   use `session.for_current_attempt(step)` (reads the attempt of the native job from
   the timeline) or `session.for_attempt(n)` (`n` = `SYSTEM_JOBATTEMPT`): they mix
   the attempt into every derived id, and attempt 1 gives the ids of a plain session.
+* `TimelineSession` guards against overwriting records ADO created itself (native
+  ones) and reads the timeline for that only once per session.  If native records
+  may have appeared since (a later step started), call `session.refresh_native()`
+  so the next write re-reads them.
 * Records you leave `inProgress` take the **build's** result when the build ends
   (`pending` ones become `abandoned`); `complete()` does not close them, so call
   `finish()` first.
@@ -2186,6 +2267,8 @@ Things to know:
   outlives the longest expected workflow.  `complete()` raises
   `AzureDevOpsSessionError` instead of sending a call that would fail, and takes
   `result=JobEventResult.SKIPPED` to skip the task without failing the job.
+* A session-wide default is `TimelineSession(..., default_icon=StatusIcon.GREY)`;
+  `session.iter_previous_attempt_records(record)` reads an earlier attempt.
 * The icon colour is chosen with `icon=StatusIcon.GREY` / `StatusIcon.COLOURED`
   (or any `refName`), the position with `order=RecordOrder.FIRST` / `RecordOrder.LAST`;
   the icon cannot be changed after creation (ADO stores a `refName` only the first
@@ -2329,8 +2412,10 @@ What to expect:
   yourself come back unchanged.
 * **Timing:** writes into a build are accepted while it runs and for at least 13
   minutes after it ended; a PAT write to a build that ended hours earlier was
-  refused (HTTP 400 "timeline is in a completed state").  Where the boundary lies
-  is not known.
+  refused (HTTP 400 "timeline is in a completed state").  Measured 2026-11-27 on
+  one build: a task summary and a test run were still accepted at +1, +5 and
+  +10 minutes after the end.  The hours-long boundary stays unmeasured (a lane
+  that writes at +30 min, +1 h, +2 h, ... would find it).
 * **Reading back:** `list_test_results` / `get_test_result` return the outcome,
   error message, stack trace, comment, computer name, owner and dates;
   `iter_test_result_attachments` / `iter_test_run_attachments` list the files and
@@ -2427,6 +2512,109 @@ patch_approvals(
     ],
 )
 ```
+
+---
+
+## Test plans, classic releases and the audit log (raw API)
+
+All read functions come as `iter_*` / `list_*` pairs and follow the
+`x-ms-continuationtoken` header (plans, suites, test cases, releases) or the
+`continuationToken` body field (audit log).
+
+```python
+import pyado
+
+# Test plans (project level)
+for plan in pyado.iter_test_plans(project_api):
+    for suite in pyado.iter_test_suites(project_api, plan.id):
+        for case in pyado.iter_test_cases(project_api, plan.id, suite.id):
+            print(plan.name, suite.name, case.work_item.id)
+
+# All test runs of a project, not only those of one build
+runs = pyado.list_project_test_runs(project_api, top=20)
+
+# Classic releases live on vsrm.dev.azure.com; the project ApiCall is
+# re-targeted automatically (see ApiCall.with_host).
+for release in pyado.iter_releases(project_api, definition_id=3):
+    print(release.id, release.name, release.status)
+new = pyado.post_release(project_api, pyado.ReleaseStartRequest(definition_id=3))
+pyado.patch_release_environment(
+    project_api,
+    new.id,
+    env_id,
+    pyado.ReleaseEnvironmentUpdate(status=pyado.ReleaseEnvironmentStatus.IN_PROGRESS),
+)
+
+# Audit log and streams are organisation level on auditservice.dev.azure.com
+# (needs "View audit log" / "Manage audit streams" and an Entra-backed org).
+for entry in pyado.iter_audit_log(org_api, batch_size=100):
+    print(entry.timestamp, entry.action_id, entry.details)
+pyado.list_audit_streams(org_api)
+```
+
+The same calls are available on the OOP objects, which supply the right
+`ApiCall`:
+
+```python
+for plan in proj.boards.iter_test_plans(active_only=True):
+    suites = proj.boards.list_test_suites(plan.id, as_tree=True)
+
+for release in proj.pipelines.iter_releases(status=pyado.ReleaseStatus.ACTIVE):
+    print(release.id, release.name)
+release = proj.pipelines.create_release(pyado.ReleaseStartRequest(definition_id=3))
+
+for entry in org.iter_audit_log(start_time=since):
+    print(entry.timestamp, entry.action_id)
+```
+
+Releases can be filtered and expanded, and test plans, suites and test cases
+can be written (**needs the Test Plans licence; not covered by the live test
+suite**, see the status list below):
+
+```python
+for release in proj.pipelines.iter_releases(
+    expand=pyado.ReleaseExpands.ENVIRONMENTS,
+    min_created_time=since,
+    query_order=pyado.ReleaseQueryOrder.ASCENDING,
+):
+    ...
+plan = pyado.post_test_plan(api, pyado.TestPlanCreateRequest(name="Plan"))
+suite = pyado.post_test_suite(
+    api,
+    plan.id,
+    pyado.TestSuiteCreateRequest(name="Suite", parent_suite=plan.root_suite),
+)
+pyado.post_test_cases(
+    api, plan.id, suite.id, [pyado.TestCaseAddRequest.for_work_item(42)]
+)
+pyado.delete_test_plan(api, plan.id)
+pyado.delete_test_case(api, 42)  # work item API refuses test work items
+```
+
+Verification status against a live organisation:
+
+- **Releases: verified.**  A one-stage definition (the stage needs one
+  phase, e.g. an agentless job; ADO rejects a stage without tasks or jobs),
+  a release, an environment patch, the list filters/`$expand`, and
+  `delete_release` / `delete_release_definition` were exercised live.  A
+  release cannot be deleted while a stage is pending or in progress; retry
+  until the stage has finished.
+- **Audit log and audit stream listing: verified.**
+- **Audit stream creation: docs-only.**  It needs a real external consumer
+  (Splunk, Event Hubs, Azure Monitor Log Analytics), so it was not tried.
+- **Test plans: read side verified, write side not testable here.**  Listing
+  returns an empty list live.  Writing test plans, suites and test cases
+  (`post_test_plan`, `delete_test_plan`, `post_test_suite`,
+  `delete_test_suite`, `post_test_cases`, `delete_test_case` and their OOP
+  wrappers) **needs the Azure DevOps Test Plans licence** (the "Basic + Test
+  Plans" access level or the "Manage test plans" permission).  The test
+  organisation does not have it (HTTP 403 on `POST testplan/plans`), so these
+  functions are **excluded from the live test suite** and only unit-tested
+  against mocked responses.  Their request and response models follow the
+  Microsoft documentation and have never parsed a live response; check them
+  against your own licensed organisation before relying on them.  The work
+  item API refuses to delete test work items; `delete_test_case`
+  (`DELETE test/testcases/{id}`) is the route that works for them.
 
 ---
 
@@ -2749,6 +2937,9 @@ from pyado.raw import (
     iter_environments,
     get_environment,
     get_environment_api_call,
+    post_environment,
+    delete_environment,
+    EnvironmentRequest,
     iter_environment_checks,
     iter_environment_deployments,
     EnvironmentId,
@@ -2757,6 +2948,12 @@ from pyado.raw import (
 # List all environments in the project
 for env in iter_environments(api):
     print(env.id, env.name, env.description)
+
+# Create / delete (authorise pipelines with patch_pipeline_permission and
+# PipelineResourceType.ENVIRONMENT, or deployment jobs wait at
+# Checkpoint.Authorization)
+created = post_environment(api, EnvironmentRequest(name="staging"))
+delete_environment(api, created.id)
 
 # Fetch a single environment
 env = get_environment(api, env_id)

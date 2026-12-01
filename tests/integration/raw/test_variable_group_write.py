@@ -2,7 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import datetime
+import datetime as dt
 import random
 import uuid
 
@@ -35,7 +35,7 @@ def test_variable_group_write(
     # _smoke_last_run persists across runs as a record of the last successful
     # smoke test.
     smoke_timestamp_key = "_smoke_last_run"
-    timestamp = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+    timestamp = dt.datetime.now(dt.UTC).isoformat(timespec="seconds")
 
     # If the GET response left variableGroupProjectReferences null, build a
     # minimal reference from the current project so the PUT is accepted.

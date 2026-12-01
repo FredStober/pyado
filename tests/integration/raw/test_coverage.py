@@ -26,7 +26,7 @@ def check_raw_coverage(smoke_test_dir: pathlib.Path) -> None:
         AssertionError: If any public raw API functions are not referenced.
     """
     raw_attrs_used: set[str] = set()
-    for py_file in smoke_test_dir.glob("*.py"):
+    for py_file in smoke_test_dir.rglob("*.py"):
         tree = ast.parse(py_file.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if (

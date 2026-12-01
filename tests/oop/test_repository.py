@@ -1317,7 +1317,7 @@ class TestRepositoryMerge:
                 "pyado.oop.repos.repository.raw.get_git_merge",
                 return_value=completed,
             ) as mock_get,
-            patch("pyado.oop.repos.repository.time.sleep"),
+            patch("pyado.oop.repos.repository.sleep"),
         ):
             result = repo.check_merge_feasible(_SHA_A, _SHA_B)
         assert result is True
@@ -1336,10 +1336,10 @@ class TestRepositoryMerge:
                 return_value=queued,
             ),
             patch(
-                "pyado.oop.repos.repository.time.monotonic",
+                "pyado.oop.repos.repository.monotonic",
                 side_effect=[0.0, 0.0, 99.0],
             ),
-            patch("pyado.oop.repos.repository.time.sleep"),
+            patch("pyado.oop.repos.repository.sleep"),
             pytest.raises(TimeoutError),
         ):
             repo.check_merge_feasible(_SHA_A, _SHA_B, timeout=10.0)
@@ -1355,10 +1355,10 @@ class TestRepositoryMerge:
                 return_value=queued_no_id,
             ),
             patch(
-                "pyado.oop.repos.repository.time.monotonic",
+                "pyado.oop.repos.repository.monotonic",
                 side_effect=[0.0, 0.0, 99.0],
             ),
-            patch("pyado.oop.repos.repository.time.sleep"),
+            patch("pyado.oop.repos.repository.sleep"),
             patch(
                 "pyado.oop.repos.repository.raw.get_git_merge",
             ) as mock_get,

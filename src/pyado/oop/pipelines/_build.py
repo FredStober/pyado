@@ -11,6 +11,7 @@ from pyado.raw import (
     BuildQueueRequest,
     BuildRecordInfo,
     BuildRecordType,
+    BuildRetentionLease,
     BuildStatus,
     JobEventName,
     JobEventPayload,
@@ -23,11 +24,15 @@ from pyado.raw import (
     PipelineId,
     PipelineRunInfo,
     TaskId,
+    TimelineId,
     TimelineRecordsUpdatePayload,
     WorkItemId,
+    delete_build,
+    delete_build_leases,
     get_build_api_call,
     get_pipeline_run,
     iter_approvals,
+    iter_build_leases,
     patch_approvals,
     patch_timeline_records,
     post_build,
@@ -40,6 +45,33 @@ from pyado.raw import (
 from pyado.raw import (
     patch_build as _patch_build,
 )
+
+
+def previous_attempt_timeline_id(
+    record: BuildRecordInfo, attempt: int | None = None
+) -> TimelineId:
+    """Return the sub-timeline id of an earlier attempt of a retried record.
+
+    Args:
+        record: A timeline record that was retried.
+        attempt: The attempt number to find; ``None`` takes the latest earlier
+            attempt.
+
+    Returns:
+        The id of the sub-timeline that holds that attempt's records.
+
+    Raises:
+        ValueError: If *record* has no such earlier attempt.
+    """
+    attempts = {item.attempt: item for item in record.previous_attempts}
+    if not attempts:
+        msg = f"record {record.name!r} has no previous attempts"
+        raise ValueError(msg)
+    wanted = max(attempts) if attempt is None else attempt
+    if wanted not in attempts:
+        msg = f"record {record.name!r} has no previous attempt {wanted}"
+        raise ValueError(msg)
+    return attempts[wanted].timeline_id
 
 
 def cancel_build(build_api_call: ApiCall) -> BuildDetails:
@@ -274,3 +306,31 @@ def iter_pending_approvals(
         project_api_call,
         state=PipelineApprovalStatus.PENDING,
     )
+
+
+def delete_build_with_leases(
+    project_api_call: ApiCall,
+    build_api_call: ApiCall,
+    *,
+    remove_leases: bool,
+) -> list[BuildRetentionLease]:
+    """Delete a build, optionally removing its retention leases first.
+
+    A successful run carries retention leases and ADO refuses to delete it
+    (HTTP 400 ``TF900561``) until they are gone.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        build_api_call: Build-level ADO API call.
+        remove_leases: Delete all leases of the build before the build.  Only
+            use this for builds whose leases you created or own.
+
+    Returns:
+        The leases that were removed (empty when *remove_leases* is false).
+    """
+    leases: list[BuildRetentionLease] = []
+    if remove_leases:
+        leases = list(iter_build_leases(build_api_call))
+        delete_build_leases(project_api_call, [lease.lease_id for lease in leases])
+    delete_build(build_api_call)
+    return leases

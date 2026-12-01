@@ -18,6 +18,8 @@ __all__ = [
     "EnvironmentDeploymentRecord",
     "EnvironmentId",
     "EnvironmentInfo",
+    "EnvironmentRequest",
+    "delete_environment",
     "get_environment",
     "get_environment_api_call",
     "iter_environment_checks",
@@ -26,6 +28,7 @@ __all__ = [
     "list_environment_checks",
     "list_environment_deployments",
     "list_environments",
+    "post_environment",
 ]
 
 EnvironmentId: TypeAlias = int
@@ -64,6 +67,13 @@ class EnvironmentInfo(AdoBaseModel):
     last_modified_by: _EnvironmentIdentityRef | None = None
     last_modified_on: datetime | None = None
     project: _EnvironmentProjectRef | None = None
+
+
+class EnvironmentRequest(AdoBaseModel):
+    """Request body for creating a pipeline environment."""
+
+    name: str
+    description: str = ""
 
 
 class _DeploymentRecordOwner(AdoBaseModel, extra="ignore"):
@@ -188,6 +198,54 @@ def get_environment(
         version=_ENVIRONMENT_API_VERSION,
     )
     return EnvironmentInfo.model_validate(result)
+
+
+def post_environment(
+    project_api_call: ApiCall,
+    request: EnvironmentRequest,
+) -> EnvironmentInfo:
+    """Create a pipeline environment.
+
+    ADO: POST {project}/_apis/distributedtask/environments
+
+    A pipeline must be authorised for the new environment (see
+    :func:`patch_pipeline_permission` with ``PipelineResourceType.ENVIRONMENT``)
+    or its deployment job waits at ``Checkpoint.Authorization``.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        request: Name and description of the new environment.
+
+    Returns:
+        EnvironmentInfo for the created environment.
+    """
+    result = project_api_call.post(
+        "distributedtask",
+        "environments",
+        version=_ENVIRONMENT_API_VERSION,
+        json=request.model_dump(mode="json", by_alias=True),
+    )
+    return EnvironmentInfo.model_validate(result)
+
+
+def delete_environment(
+    project_api_call: ApiCall,
+    environment_id: EnvironmentId,
+) -> None:
+    """Delete a pipeline environment.
+
+    ADO: DELETE {project}/_apis/distributedtask/environments/{id}
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        environment_id: Numeric environment ID.
+    """
+    project_api_call.delete(
+        "distributedtask",
+        "environments",
+        environment_id,
+        version=_ENVIRONMENT_API_VERSION,
+    )
 
 
 def iter_environment_deployments(

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from collections.abc import Callable, Iterator
+from datetime import datetime
 from typing import TYPE_CHECKING, cast
 from uuid import UUID
 
@@ -525,3 +526,86 @@ class Organization:
         """
         info: ProcessDetail = raw.post_process(self._service.api_call, request)
         return Process(self, info)
+
+    # ------------------------------------------------------------------
+    # Audit log
+    # ------------------------------------------------------------------
+
+    def iter_audit_log(
+        self,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        batch_size: int | None = None,
+        skip_aggregation: bool = False,
+    ) -> Iterator[raw.AuditLogEntry]:
+        """Iterate over the organisation's audit log.
+
+        Needs the "View audit log" permission.
+
+        Args:
+            start_time: Start of the download window.
+            end_time: End of the download window.
+            batch_size: Maximum entries per request.
+            skip_aggregation: Keep access-log events as individual entries.
+
+        Yields:
+            AuditLogEntry for each entry in the window.
+        """
+        yield from raw.iter_audit_log(
+            self.api_call,
+            start_time=start_time,
+            end_time=end_time,
+            batch_size=batch_size,
+            skip_aggregation=skip_aggregation,
+        )
+
+    def list_audit_log(
+        self,
+        *,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        batch_size: int | None = None,
+        skip_aggregation: bool = False,
+    ) -> list[raw.AuditLogEntry]:
+        """Return the audit log entries of a window as a list."""
+        return list(
+            self.iter_audit_log(
+                start_time=start_time,
+                end_time=end_time,
+                batch_size=batch_size,
+                skip_aggregation=skip_aggregation,
+            )
+        )
+
+    def iter_audit_streams(self) -> Iterator[raw.AuditStreamInfo]:
+        """Iterate over the organisation's audit streams.
+
+        Yields:
+            AuditStreamInfo for each stream.
+        """
+        yield from raw.iter_audit_streams(self.api_call)
+
+    def list_audit_streams(self) -> list[raw.AuditStreamInfo]:
+        """Return the organisation's audit streams as a list."""
+        return list(self.iter_audit_streams())
+
+    def create_audit_stream(
+        self,
+        request: raw.AuditStreamCreateRequest,
+        *,
+        days_to_backfill: int = 0,
+    ) -> raw.AuditStreamInfo:
+        """Create an audit stream (needs "Manage audit streams").
+
+        Args:
+            request: Consumer type and inputs.
+            days_to_backfill: Days of earlier audit data replayed into the
+                stream.
+
+        Returns:
+            AuditStreamInfo for the new stream.
+        """
+        return raw.post_audit_stream(
+            self.api_call, request, days_to_backfill=days_to_backfill
+        )

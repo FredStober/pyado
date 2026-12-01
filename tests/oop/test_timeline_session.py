@@ -321,14 +321,14 @@ def ado() -> FakeAdo:
 
 @pytest.fixture
 def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
-    """Return a clock and make ``time.sleep`` advance it instead of waiting.
+    """Return a clock and make ``sleep`` advance it instead of waiting.
 
     Returns:
         The controllable clock.
     """
     c = Clock()
     monkeypatch.setattr(
-        "pyado.oop.pipelines.timeline_session.time.sleep",
+        "pyado.oop.pipelines.timeline_session.sleep",
         lambda s: setattr(c, "now", c.now + s),
     )
     return c
@@ -375,6 +375,47 @@ class TestSubTimelineRead:
         records = raw.list_timeline_records(build_call, sub_id)
         assert records == []
         assert ado.requests_seen[-1][1].endswith(f"/timeline/{sub_id}")
+
+
+class TestPreviousAttempts:
+    """Reading an earlier attempt through ``previous_attempts``."""
+
+    def test_follows_the_sub_timeline(
+        self, session: TimelineSession, ado: FakeAdo
+    ) -> None:
+        sub_id = uuid4()
+        record = session._records()[0].model_copy(
+            update={
+                "previous_attempts": [
+                    raw.BuildAttemptInfo(
+                        attempt=1, timeline_id=sub_id, record_id=uuid4()
+                    )
+                ]
+            }
+        )
+        assert list(session.iter_previous_attempt_records(record)) == []
+        assert ado.requests_seen[-1][1].endswith(f"/timeline/{sub_id}")
+
+
+class TestDefaultIcon:
+    """A session-wide default ``refName``."""
+
+    def test_default_icon_applies_and_is_overridable(
+        self, ado: FakeAdo, clock: Clock
+    ) -> None:
+        grey = TimelineSession(
+            admin_call=ApiCall(session=ado, url=PROJECT_URL),
+            system_call=None,
+            build_id=BUILD_ID,
+            clock=clock,
+            default_icon=StatusIcon.GREY,
+        )
+        job = grey.find("Job")
+        plain = grey.create_task("A", under=job)
+        coloured = grey.create_task("B", under=job, icon=StatusIcon.COLOURED)
+        assert ado.records[str(plain.record_id)]["refName"] == "JobExtension"
+        assert ado.records[str(coloured.record_id)]["refName"] == "CmdLine1"
+        assert grey.for_attempt(2)._default_icon == StatusIcon.GREY
 
 
 class TestResolve:
@@ -1117,6 +1158,19 @@ class TestIdPitfalls:
         )
         # only the first creation reads the native ids
         assert reads_after_last == reads_after_first
+
+    def test_refresh_native_picks_up_later_native_records(
+        self, session: TimelineSession, ado: FakeAdo, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A native record created after the first read is guarded after refresh."""
+        job = session.find("Job")
+        session.create_task("T0", under=job)
+        late = uuid4()
+        ado.records[str(late)] = _record(late, "Late", "Task", JOB, workerName="a")
+        monkeypatch.setattr(TimelineSession, "record_id", lambda *_a, **_k: late)
+        session.refresh_native()
+        with pytest.raises(AzureDevOpsSessionError, match="native record"):
+            session.create_task("hijack", under=job)
 
     def test_worker_name_marks_a_native_record(
         self, session: TimelineSession, ado: FakeAdo, monkeypatch: pytest.MonkeyPatch

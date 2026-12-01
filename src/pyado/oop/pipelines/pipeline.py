@@ -409,6 +409,46 @@ class Pipeline:
         info = raw.post_pipeline_run(self._project.api_call, self._id, request)
         return PipelineRun(self, info)
 
+    def preview(
+        self,
+        *,
+        branch: str | None = None,
+        template_parameters: dict[str, str] | None = None,
+        stages_to_skip: list[str] | None = None,
+    ) -> str:
+        """Compile the pipeline's YAML without running it.
+
+        Args:
+            branch: Branch to compile (short or full ref); the definition's
+                default branch when omitted.
+            template_parameters: Optional template parameter overrides.
+            stages_to_skip: Stage names to skip.
+
+        Returns:
+            The final YAML with templates expanded.  A template error raises
+            :class:`~pyado.exceptions.AzureDevOpsBadRequestError`.
+        """
+        request = PipelineRunRequest(
+            resources=None if branch is None else raw.make_run_resources(branch),
+            template_parameters=template_parameters,
+            stages_to_skip=stages_to_skip,
+        )
+        return raw.post_pipeline_preview(
+            self._project.api_call, self._id, request
+        ).final_yaml
+
+    def delete(self) -> bool:
+        """Delete this pipeline definition.
+
+        Warning:
+            Never delete a definition under a running build: the build stays
+            ``cancelling`` for 16-85 minutes.  Cancel and wait first.
+
+        Returns:
+            ``True`` if deleted, ``False`` if it was already gone.
+        """
+        return raw.delete_build_definition(self._project.api_call, self._id)
+
     # ------------------------------------------------------------------
     # Resource permissions
     # ------------------------------------------------------------------

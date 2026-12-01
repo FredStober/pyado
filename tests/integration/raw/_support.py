@@ -4,13 +4,14 @@
 
 import json
 import pathlib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import Any
 
+import pytest
 from rich.console import Console
 
 from pyado import raw
-from pyado.exceptions import AzureDevOpsAuthError
+from pyado.exceptions import AzureDevOpsAuthError, AzureDevOpsNotFoundError
 
 console = Console()
 
@@ -63,6 +64,18 @@ def _load_config() -> tuple[str, str, str]:
 # ---------------------------------------------------------------------------
 # Utilities
 # ---------------------------------------------------------------------------
+
+
+def _read_or_skip(func: Callable[[], Any]) -> Any:
+    """Run a read call; skip the test when the area is unavailable (401/403/404).
+
+    Returns:
+        The call result.
+    """
+    try:
+        return func()
+    except (AzureDevOpsAuthError, AzureDevOpsNotFoundError) as ex:
+        pytest.skip(f"area not available: {ex}")
 
 
 def _take(iterable: Iterable[Any], count: int) -> list[Any]:

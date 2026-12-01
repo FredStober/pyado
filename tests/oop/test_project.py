@@ -1418,6 +1418,46 @@ class TestProjectLibrary:
         mock_get.assert_called_once_with(proj.api_call, 7, 42)
         assert isinstance(result, PipelineRun)
 
+    def test_create_environment_posts_and_wraps(self) -> None:
+        proj = _make_project()
+        env_info = EnvironmentInfo.model_validate({"id": 6, "name": "new"})
+        with (
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.post_environment"
+            ) as mock_post,
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.get_environment_api_call"
+            ) as mock_ac,
+        ):
+            mock_post.return_value = env_info
+            mock_ac.return_value = _api_call()
+            env = proj.pipelines.create_environment("new", description="d")
+        assert isinstance(env, Environment)
+        assert env.id == 6
+        request = mock_post.call_args.args[1]
+        assert (request.name, request.description) == ("new", "d")
+
+    def test_create_environment_default_description(self) -> None:
+        proj = _make_project()
+        env_info = EnvironmentInfo.model_validate({"id": 6, "name": "new"})
+        with (
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.post_environment"
+            ) as mock_post,
+            patch("pyado.oop.pipelines.project_pipelines.raw.get_environment_api_call"),
+        ):
+            mock_post.return_value = env_info
+            proj.pipelines.create_environment("new")
+        assert not mock_post.call_args.args[1].description
+
+    def test_environment_delete_delegates(self) -> None:
+        proj = _make_project()
+        env_info = EnvironmentInfo.model_validate({"id": 6, "name": "new"})
+        env = Environment(proj, _api_call(), env_info)
+        with patch("pyado.oop.pipelines.environment.raw.delete_environment") as m:
+            env.delete()
+        m.assert_called_once_with(proj.api_call, 6)
+
     def test_get_environment_by_id_returns_environment(self) -> None:
         proj = _make_project()
         env_info = EnvironmentInfo.model_validate({"id": 5, "name": "Staging"})

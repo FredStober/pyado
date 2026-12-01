@@ -6,6 +6,7 @@ import os
 from contextlib import suppress
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID
 
 if TYPE_CHECKING:
@@ -276,6 +277,29 @@ class ApiCall(BaseModel):
         return ApiCall(
             session=self.session,
             parameters=parameters | self.parameters,
+            timeout=self.timeout,
+            url=_ADO_URL_ADAPTER.validate_python(new_url),
+        )
+
+    def with_host(self, host: str) -> "ApiCall":
+        """Return a copy of this call that targets a different host.
+
+        Some ADO services live on their own host (``vsrm.dev.azure.com`` for
+        classic releases, ``auditservice.dev.azure.com`` for the audit log)
+        but share the ``/{org}/{project}/_apis`` path layout of
+        ``dev.azure.com``.  Session, parameters and timeout are kept.
+
+        Args:
+            host: Replacement host name, e.g. ``"vsrm.dev.azure.com"``.
+
+        Returns:
+            A new ApiCall with the same path on ``host``.
+        """
+        parts = urlsplit(self.url.unicode_string())
+        new_url = urlunsplit(parts._replace(netloc=host))
+        return ApiCall(
+            session=self.session,
+            parameters=self.parameters,
             timeout=self.timeout,
             url=_ADO_URL_ADAPTER.validate_python(new_url),
         )

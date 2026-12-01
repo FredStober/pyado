@@ -13,6 +13,7 @@ from uuid import UUID
 from pydantic import Field, field_serializer
 from pydantic.networks import AnyUrl
 
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall, _IdentityRef
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.core.project import ProjectInfo
@@ -22,6 +23,10 @@ __all__ = [
     "BuildArtifactId",
     "BuildArtifactResource",
     "BuildAttemptInfo",
+    "BuildDefinitionCreateRequest",
+    "BuildDefinitionProcess",
+    "BuildDefinitionQueue",
+    "BuildDefinitionRepository",
     "BuildDetails",
     "BuildExpand",
     "BuildId",
@@ -39,7 +44,9 @@ __all__ = [
     "BuildRecordType",
     "BuildRecordTypeInfo",
     "BuildResult",
+    "BuildRetentionLease",
     "BuildSearchCriteria",
+    "BuildStageState",
     "BuildStatus",
     "PipelineDefinitionId",
     "PipelineDefinitionInfo",
@@ -51,12 +58,17 @@ __all__ = [
     "TaskId",
     "TimelineId",
     "TimelineReference",
+    "delete_build",
+    "delete_build_definition",
+    "delete_build_leases",
     "delete_build_tag",
     "get_build_api_call",
     "get_build_artifact_bytes",
+    "get_build_definition",
     "get_build_details",
     "get_build_log",
     "iter_build_artifacts",
+    "iter_build_leases",
     "iter_build_logs",
     "iter_build_tags",
     "iter_build_work_item_ids",
@@ -65,6 +77,7 @@ __all__ = [
     "iter_timeline_records",
     "iter_work_items_between_builds",
     "list_build_artifacts",
+    "list_build_leases",
     "list_build_logs",
     "list_build_tags",
     "list_build_work_item_ids",
@@ -73,7 +86,9 @@ __all__ = [
     "list_timeline_records",
     "list_work_items_between_builds",
     "patch_build",
+    "patch_build_stage",
     "post_build",
+    "post_build_definition",
     "put_build_tag",
 ]
 
@@ -485,6 +500,77 @@ class _PipelineDefinitionResults(AdoBaseModel):
     value: list[PipelineDefinitionInfo]
 
 
+class BuildDefinitionQueue(AdoBaseModel):
+    """Agent queue reference of a build definition (``queue.id``)."""
+
+    id: int
+
+
+class BuildDefinitionProcess(AdoBaseModel):
+    """Process section of a build definition.
+
+    ``type=2`` is what makes a definition a YAML pipeline.
+    """
+
+    type: int = 2
+    yaml_filename: str
+
+
+class BuildDefinitionRepository(AdoBaseModel):
+    """Repository section of a build definition."""
+
+    id: str
+    name: str
+    type: str = "TfsGit"
+    default_branch: str
+    properties: dict[str, str] = Field(default_factory=dict)
+
+
+class BuildDefinitionCreateRequest(AdoBaseModel):
+    """Request body for creating a YAML build definition."""
+
+    name: str
+    path: str = "\\"
+    type: PipelineDefinitionType = PipelineDefinitionType.BUILD
+    queue: BuildDefinitionQueue
+    process: BuildDefinitionProcess
+    repository: BuildDefinitionRepository
+    triggers: list[dict[str, object]] = Field(default_factory=list)
+
+
+class BuildRetentionLease(AdoBaseModel):
+    """A retention lease that protects a build from deletion."""
+
+    lease_id: int
+    owner_id: str
+    definition_id: int | None = None
+    run_id: int | None = None
+    days_valid: int | None = None
+    valid_until: datetime | None = None
+    created_on: datetime | None = None
+    protect_pipeline: bool | None = None
+
+
+class _BuildRetentionLeaseResults(AdoBaseModel):
+    """Internal: container for retention lease list results."""
+
+    value: list[BuildRetentionLease] = Field(default_factory=list)
+
+
+class BuildStageState(StrEnum):
+    """Target state of a stage update (``PATCH builds/{id}/stages/{ref}``)."""
+
+    RETRY = "retry"
+    CANCEL = "cancel"
+
+
+class _BuildStageRequest(AdoBaseModel):
+    """Internal: request body for updating a stage."""
+
+    state: BuildStageState
+    force_retry_all_jobs: bool | None = None
+
+
 class BuildSearchCriteria(AdoBaseModel):
     """Search criteria for listing build runs.
 
@@ -869,6 +955,147 @@ def patch_build(build_api_call: ApiCall, status: BuildStatus) -> BuildDetails:
     return BuildDetails.model_validate(response)
 
 
+def get_build_definition(
+    project_api_call: ApiCall, definition_id: PipelineDefinitionId
+) -> PipelineDefinitionInfo:
+    """Return one build definition (``GET build/definitions/{id}``).
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        definition_id: Numeric definition ID.
+
+    Returns:
+        PipelineDefinitionInfo of the definition.
+    """
+    response = project_api_call.get(
+        "build", "definitions", definition_id, version="7.1"
+    )
+    return PipelineDefinitionInfo.model_validate(response)
+
+
+def post_build_definition(
+    project_api_call: ApiCall, request: BuildDefinitionCreateRequest
+) -> PipelineDefinitionInfo:
+    """Create a YAML build definition (``POST build/definitions``).
+
+    The agent queue id cannot be discovered from a name here; take it from
+    :func:`pyado.raw.iter_agent_queues`.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        request: Definition to create.
+
+    Returns:
+        PipelineDefinitionInfo of the new definition.
+    """
+    response = project_api_call.post(
+        "build",
+        "definitions",
+        version="7.1",
+        json=request.model_dump(mode="json", by_alias=True),
+    )
+    return PipelineDefinitionInfo.model_validate(response)
+
+
+def delete_build_definition(
+    project_api_call: ApiCall, definition_id: PipelineDefinitionId
+) -> bool:
+    """Delete a build definition (``DELETE build/definitions/{id}``).
+
+    Warning:
+        Never delete a definition under a running build: the build stays
+        ``cancelling`` for 16-85 minutes.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        definition_id: Numeric definition ID.
+
+    Returns:
+        ``True`` when the definition was deleted, ``False`` when it was
+        already gone (HTTP 404).
+    """
+    try:
+        project_api_call.delete("build", "definitions", definition_id, version="7.1")
+    except AzureDevOpsNotFoundError:
+        return False
+    return True
+
+
+def iter_build_leases(build_api_call: ApiCall) -> Iterator[BuildRetentionLease]:
+    """Iterate over the retention leases of a build.
+
+    A successful run gets two leases; failed or canceled runs get none.
+
+    Args:
+        build_api_call: Build-level ADO API call (from get_build_api_call).
+
+    Yields:
+        BuildRetentionLease for each lease.
+    """
+    response = build_api_call.get("leases", version="7.1")
+    yield from _BuildRetentionLeaseResults.model_validate(response).value
+
+
+def delete_build_leases(project_api_call: ApiCall, lease_ids: list[int]) -> None:
+    """Delete retention leases (``DELETE build/retention/leases?ids=...``).
+
+    Only remove leases whose owner you created.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        lease_ids: Lease ids to delete.  An empty list sends nothing.
+    """
+    if not lease_ids:
+        return
+    project_api_call.delete(
+        "build",
+        "retention",
+        "leases",
+        parameters={"ids": ",".join(str(lease_id) for lease_id in lease_ids)},
+        version="7.1",
+    )
+
+
+def delete_build(build_api_call: ApiCall) -> None:
+    """Delete a build (``DELETE build/builds/{id}``).
+
+    Fails with HTTP 400 (``TF900561``) while retention leases exist and with
+    HTTP 403 while the build runs.  A deleted build still answers ``GET``
+    with ``deleted: true``; check that flag, not for a 404.
+
+    Args:
+        build_api_call: Build-level ADO API call (from get_build_api_call).
+    """
+    build_api_call.delete(version="7.1")
+
+
+def patch_build_stage(
+    build_api_call: ApiCall,
+    stage_ref_name: str,
+    state: BuildStageState,
+    *,
+    force_retry_all_jobs: bool | None = None,
+) -> None:
+    """Retry or cancel one stage (``PATCH builds/{id}/stages/{refName}``).
+
+    A retried stage and its dependents get new record ids and ``attempt=2``.
+
+    Args:
+        build_api_call: Build-level ADO API call (from get_build_api_call).
+        stage_ref_name: Reference name of the stage (its YAML name).
+        state: ``RETRY`` or ``CANCEL``.
+        force_retry_all_jobs: With ``RETRY``, rerun succeeded jobs too.
+    """
+    build_api_call.patch(
+        "stages",
+        stage_ref_name,
+        version="7.1",
+        json=_BuildStageRequest(
+            state=state, force_retry_all_jobs=force_retry_all_jobs
+        ).model_dump(mode="json", by_alias=True, exclude_none=True),
+    )
+
+
 def iter_pipeline_definitions(
     project_api_call: ApiCall,
     *,
@@ -946,6 +1173,11 @@ def list_builds(
 ) -> list[BuildDetails]:
     """Return all builds matching the given criteria as a list."""
     return list(iter_builds(project_api_call, search_criteria=search_criteria))
+
+
+def list_build_leases(build_api_call: ApiCall) -> list[BuildRetentionLease]:
+    """Return the retention leases of a build as a list."""
+    return list(iter_build_leases(build_api_call))
 
 
 def list_pipeline_definitions(

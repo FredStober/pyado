@@ -43,11 +43,15 @@ __all__ = [
     "PipelineId",
     "PipelineInfo",
     "PipelinePermissionEntry",
+    "PipelinePreviewInfo",
+    "PipelineRepositoryResource",
     "PipelineResourcePermissions",
     "PipelineResourceType",
     "PipelineRunId",
     "PipelineRunInfo",
+    "PipelineRunRepositories",
     "PipelineRunRequest",
+    "PipelineRunResources",
     "PipelineRunResult",
     "PipelineRunState",
     "PlanTimelineInfo",
@@ -65,6 +69,7 @@ __all__ = [
     "list_approvals",
     "list_pipeline_runs",
     "list_pipelines",
+    "make_run_resources",
     "patch_approvals",
     "patch_pipeline_permission",
     "patch_timeline_records",
@@ -72,6 +77,7 @@ __all__ = [
     "post_job_feed",
     "post_job_logs",
     "post_new_log",
+    "post_pipeline_preview",
     "post_pipeline_run",
     "post_plan_timeline",
 ]
@@ -184,10 +190,57 @@ class _PipelineRunListResults(AdoBaseModel):
     value: list[PipelineRunInfo]
 
 
-class PipelineRunRequest(AdoBaseModel):
-    """Request body for triggering a pipeline run."""
+class PipelineRepositoryResource(AdoBaseModel):
+    """Repository resource override of a pipeline run (the branch to run)."""
 
-    resources: dict[str, Any] | None = None
+    ref_name: str
+
+
+class PipelineRunRepositories(AdoBaseModel):
+    """Repository resources of a pipeline run, keyed by alias."""
+
+    self: PipelineRepositoryResource | None = None
+
+
+class PipelineRunResources(AdoBaseModel):
+    """Typed resources of a pipeline run request."""
+
+    repositories: PipelineRunRepositories | None = None
+
+
+def make_run_resources(branch: str) -> PipelineRunResources:
+    """Build run resources that select the branch of the ``self`` repository.
+
+    Args:
+        branch: Short (``"main"``) or full (``"refs/heads/main"``) branch name.
+
+    Returns:
+        PipelineRunResources with ``repositories.self.refName`` set.
+    """
+    ref_name = branch if branch.startswith("refs/") else f"refs/heads/{branch}"
+    return PipelineRunResources(
+        repositories=PipelineRunRepositories(
+            self=PipelineRepositoryResource(ref_name=ref_name)
+        )
+    )
+
+
+class PipelinePreviewInfo(AdoBaseModel):
+    """Response of a preview run: only the compiled YAML is returned."""
+
+    final_yaml: str
+
+
+class PipelineRunRequest(AdoBaseModel):
+    """Request body for triggering a pipeline run.
+
+    ``resources`` takes a :class:`PipelineRunResources` (see
+    :func:`make_run_resources`) or, for compatibility, a raw dict.
+    ``preview_run`` is set by :func:`post_pipeline_preview`.
+    """
+
+    resources: PipelineRunResources | dict[str, Any] | None = None
+    preview_run: bool | None = None
     variables: dict[str, VariableInfo] | None = None
     template_parameters: dict[str, str] | None = None
     stages_to_skip: list[str] | None = None
@@ -452,6 +505,36 @@ def post_pipeline_run(
         ),
     )
     return PipelineRunInfo.model_validate(response)
+
+
+def post_pipeline_preview(
+    project_api_call: ApiCall,
+    pipeline_id: PipelineId,
+    request: PipelineRunRequest | None = None,
+) -> PipelinePreviewInfo:
+    """Compile a pipeline's YAML without running it.
+
+    Sends ``POST pipelines/{id}/runs`` with ``previewRun: true``.  A template
+    error is answered with HTTP 400 and a message.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        pipeline_id: The numeric pipeline ID.
+        request: Optional run parameters (branch via ``resources``, template
+            parameters, ...).  ``preview_run`` is forced to ``True``.
+
+    Returns:
+        PipelinePreviewInfo with the expanded ``final_yaml``.
+    """
+    body = (request or PipelineRunRequest()).model_copy(update={"preview_run": True})
+    response = project_api_call.post(
+        "pipelines",
+        str(pipeline_id),
+        "runs",
+        version="7.1",
+        json=body.model_dump(mode="json", by_alias=True, exclude_none=True),
+    )
+    return PipelinePreviewInfo.model_validate(response)
 
 
 # ---------------------------------------------------------------------------

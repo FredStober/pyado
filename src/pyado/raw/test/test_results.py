@@ -47,10 +47,12 @@ __all__ = [
     "get_test_results_api_call",
     "get_test_run",
     "iter_build_test_runs",
+    "iter_project_test_runs",
     "iter_test_result_attachments",
     "iter_test_results",
     "iter_test_run_attachments",
     "list_build_test_runs",
+    "list_project_test_runs",
     "list_test_results",
     "make_attachment_request",
     "patch_test_results",
@@ -432,6 +434,47 @@ def iter_build_test_runs(
         version=_VERSION,
     )
     yield from _TestRunResults.model_validate(response).value
+
+
+def iter_project_test_runs(
+    project_api_call: ApiCall,
+    *,
+    top: int | None = None,
+    state: TestRunState | None = None,
+) -> Iterator[TestRunInfo]:
+    """Iterate over the test runs of a project, regardless of build.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        top: Maximum number of runs to return (API default applies if unset).
+        state: Only return runs in this state.
+
+    Yields:
+        Each run of the project.
+    """
+    parameters: dict[str, int | str | bool] = {}
+    if top is not None:
+        parameters["$top"] = top
+    if state is not None:
+        parameters["state"] = state.value
+    response = project_api_call.get(
+        "test", "runs", parameters=parameters, version=_VERSION
+    )
+    yield from _TestRunResults.model_validate(response).value
+
+
+def list_project_test_runs(
+    project_api_call: ApiCall,
+    *,
+    top: int | None = None,
+    state: TestRunState | None = None,
+) -> list[TestRunInfo]:
+    """List the test runs of a project, regardless of build.
+
+    Returns:
+        The runs of the project.
+    """
+    return list(iter_project_test_runs(project_api_call, top=top, state=state))
 
 
 def list_build_test_runs(
