@@ -14,7 +14,13 @@ from pydantic import Field, field_serializer
 from pydantic.networks import AnyUrl
 
 from pyado.exceptions import AzureDevOpsNotFoundError
-from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall, _IdentityRef
+from pyado.raw._core import (
+    AdoBaseModel,
+    AdoUrl,
+    ApiCall,
+    Segment,
+    _IdentityRef,
+)
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.core.project import ProjectInfo
 
@@ -689,7 +695,7 @@ def iter_build_artifacts(build_api_call: ApiCall) -> Iterator[BuildArtifact]:
     """Iterate over artifacts produced by a build.
 
     Note:
-        Issues a single HTTP request — the ADO artifacts endpoint returns all
+        Issues a single HTTP request - the ADO artifacts endpoint returns all
         artifacts in one response and does not support pagination parameters.
 
     Args:
@@ -706,7 +712,7 @@ def iter_build_tags(build_api_call: ApiCall) -> Iterator[str]:
     """Iterate over tags attached to a build.
 
     Note:
-        Issues a single HTTP request — the ADO tags endpoint returns all tags
+        Issues a single HTTP request - the ADO tags endpoint returns all tags
         in one response and does not support pagination parameters.
 
     Args:
@@ -733,7 +739,7 @@ def put_build_tag(build_api_call: ApiCall, tag: str) -> list[str]:
     Returns:
         Updated list of all tags on the build.
     """
-    response = build_api_call.put("tags", tag, version="7.1")
+    response = build_api_call.put("tags", Segment(tag), version="7.1")
     return _BuildTagResults.model_validate(response).value
 
 
@@ -741,7 +747,7 @@ def delete_build_tag(build_api_call: ApiCall, tag: str) -> list[str]:
     """Remove a tag from a build.
 
     Note:
-        Returns the updated tag list (not ``None``) — this is intentional ADO
+        Returns the updated tag list (not ``None``) - this is intentional ADO
         behaviour.  The DELETE endpoint always returns the full list of
         remaining tags after the operation.
 
@@ -752,7 +758,7 @@ def delete_build_tag(build_api_call: ApiCall, tag: str) -> list[str]:
     Returns:
         Updated list of all remaining tags on the build.
     """
-    response = build_api_call.delete("tags", tag, version="7.1")
+    response = build_api_call.delete("tags", Segment(tag), version="7.1")
     return _BuildTagResults.model_validate(response).value
 
 
@@ -762,7 +768,7 @@ def iter_timeline_records(
     """Iterate over task records in the build timeline.
 
     Note:
-        Issues a single HTTP request — the ADO timeline endpoint returns a
+        Issues a single HTTP request - the ADO timeline endpoint returns a
         single ``Timeline`` object containing all records at once and does not
         support pagination parameters.
 

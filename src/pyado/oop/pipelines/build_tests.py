@@ -72,12 +72,12 @@ class TestRun:
 
     @property
     def build(self) -> "Build":
-        """The build this run belongs to — zero-cost."""
+        """The build this run belongs to - zero-cost."""
         return self._build
 
     @property
     def project(self) -> "Project":
-        """The project of the build — zero-cost."""
+        """The project of the build - zero-cost."""
         return self._build.project
 
     @property
@@ -220,7 +220,7 @@ class TestResult:
 
     @property
     def run(self) -> TestRun:
-        """The run this result belongs to — zero-cost."""
+        """The run this result belongs to - zero-cost."""
         return self._run
 
     @property
@@ -339,7 +339,7 @@ class CodeCoverage:
 
     @property
     def build(self) -> "Build":
-        """The build this coverage belongs to — zero-cost."""
+        """The build this coverage belongs to - zero-cost."""
         return self._build
 
     @property

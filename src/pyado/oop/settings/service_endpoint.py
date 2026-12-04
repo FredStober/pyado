@@ -46,7 +46,7 @@ class ServiceEndpoint:
 
     @property
     def id(self) -> UUID:
-        """Service endpoint UUID — always known, no API call."""
+        """Service endpoint UUID - always known, no API call."""
         return self._id
 
     @property
@@ -101,12 +101,12 @@ class ServiceEndpoint:
 
     @property
     def project(self) -> "Project":
-        """Project this service endpoint belongs to — zero-cost."""
+        """Project this service endpoint belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this service endpoint belongs to — zero-cost."""
+        """Organisation this service endpoint belongs to - zero-cost."""
         return self._project.org
 
     def refresh(self) -> None:

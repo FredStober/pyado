@@ -23,7 +23,7 @@ def test_work_item_write(
         [
             raw.JsonPatchAdd(
                 path=f"/fields/{raw.WorkItemFieldName.TITLE}",
-                value=f"[pyado-smoke-test][{run_ts}] Temporary task",
+                value=f"[pyado-it][{run_ts}] Temporary task",
             ),
             raw.JsonPatchAdd(
                 path=f"/fields/{raw.WorkItemFieldName.DESCRIPTION}",
@@ -36,8 +36,8 @@ def test_work_item_write(
     wi_api_call = raw.get_work_item_api_call(project_api_call, wi.id)
 
     title_variants = [
-        f"[pyado-smoke-test] Updated title A (seed={rng.randint(1000, 9999)})",
-        f"[pyado-smoke-test] Updated title B (seed={rng.randint(1000, 9999)})",
+        f"[pyado-it] Updated title A (seed={rng.randint(1000, 9999)})",
+        f"[pyado-it] Updated title B (seed={rng.randint(1000, 9999)})",
     ]
     for title in title_variants:
         raw.patch_work_item(

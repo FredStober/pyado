@@ -126,12 +126,12 @@ class Iteration:
 
     @property
     def project(self) -> "Project":
-        """Project this iteration belongs to — zero-cost."""
+        """Project this iteration belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this iteration belongs to — zero-cost."""
+        """Organisation this iteration belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

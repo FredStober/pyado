@@ -72,7 +72,7 @@ class Agent:
 
     @property
     def pool(self) -> "AgentPool":
-        """AgentPool this agent belongs to — zero-cost."""
+        """AgentPool this agent belongs to - zero-cost."""
         return self._pool
 
 
@@ -138,7 +138,7 @@ class AgentPool:
 
     @property
     def org(self) -> "Organization":
-        """Organisation this pool belongs to — zero-cost."""
+        """Organisation this pool belongs to - zero-cost."""
         return self._org
 
     def refresh(self) -> None:
@@ -214,10 +214,10 @@ class AgentQueue:
 
     @property
     def project(self) -> "Project":
-        """Project this queue belongs to — zero-cost."""
+        """Project this queue belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this queue belongs to — zero-cost."""
+        """Organisation this queue belongs to - zero-cost."""
         return self._project.org

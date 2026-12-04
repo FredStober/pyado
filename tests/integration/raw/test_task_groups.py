@@ -34,7 +34,7 @@ def test_task_group_get_by_id(project_api_call: raw.ApiCall) -> None:
 def test_task_group_write(project_api_call: raw.ApiCall) -> None:
     """Create a task group, update it, then delete it."""
     console.print("\n=== TASK GROUPS (create/update/delete) ===")
-    smoke_name = f"_smoke_{uuid.uuid4().hex[:6]}"
+    smoke_name = f"pyado-it-{uuid.uuid4().hex[:6]}"
 
     new_group = raw.post_task_group(
         project_api_call,

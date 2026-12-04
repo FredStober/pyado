@@ -17,15 +17,15 @@ underlying :mod:`pyado.raw` layer.  The classes form a scope hierarchy:
 * :class:`AzureDevOpsService` → :class:`Organization`
 * :class:`Organization` → :class:`Project`
 * :class:`Project` exposes five section objects:
-  - :attr:`~Project.repos` (:class:`ProjectRepos`) — repositories, pull
+  - :attr:`~Project.repos` (:class:`ProjectRepos`) - repositories, pull
     requests, branches, and tags
-  - :attr:`~Project.boards` (:class:`ProjectBoards`) — work items, iterations,
+  - :attr:`~Project.boards` (:class:`ProjectBoards`) - work items, iterations,
     areas, and teams
-  - :attr:`~Project.pipelines` (:class:`ProjectPipelines`) — builds, pipeline
+  - :attr:`~Project.pipelines` (:class:`ProjectPipelines`) - builds, pipeline
     runs, approvals, environments, agent queues, and the library sub-section
     (:class:`PipelineLibrary`) with variable groups and secure files
-  - :attr:`~Project.search` (:class:`ProjectSearch`) — full-text search
-  - :attr:`~Project.settings` (:class:`ProjectSettings`) — project settings
+  - :attr:`~Project.search` (:class:`ProjectSearch`) - full-text search
+  - :attr:`~Project.settings` (:class:`ProjectSettings`) - project settings
 
 Navigation back up the hierarchy is always zero-cost (no API calls):
 ``build.project``, ``pr.repo``, ``wi.org``, etc.

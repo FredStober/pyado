@@ -66,7 +66,7 @@ class Repository:
     methods.  Instances are obtained from :meth:`ProjectRepos.iter_repositories`
     or :meth:`ProjectRepos.get_repository`.
 
-    Repositories are cached in the service — the same instance is returned
+    Repositories are cached in the service - the same instance is returned
     on repeated access. Call :meth:`refresh` to re-fetch the info from the
     API.
 
@@ -137,12 +137,12 @@ class Repository:
 
     @property
     def project(self) -> "Project":
-        """Project this repository belongs to — zero-cost."""
+        """Project this repository belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this repository belongs to — zero-cost."""
+        """Organisation this repository belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------
@@ -377,6 +377,27 @@ class Repository:
         """
         _git.create_branch(self._api_call, name, from_commit)
 
+    def _find_branch_ref(self, name: BranchName) -> GitRef | None:
+        """Return the ref of branch *name*, or None.
+
+        The server filter matches a *prefix* (``feature`` also lists
+        ``feature-x``), so the full ref name is compared here.
+
+        Returns:
+            The matching ref, or None if the branch does not exist.
+        """
+        short = name.removeprefix("refs/heads/")
+        return next(
+            (
+                ref
+                for ref in raw.iter_refs(
+                    self._api_call, GitRefFilter(name_filter=f"heads/{short}")
+                )
+                if ref.name == f"refs/heads/{short}"
+            ),
+            None,
+        )
+
     def get_branch_head(self, name: BranchName) -> CommitId:
         """Return the current HEAD commit SHA of a branch.
 
@@ -390,11 +411,7 @@ class Repository:
         Raises:
             AzureDevOpsNotFoundError: If the branch does not exist.
         """
-        short = name.removeprefix("refs/heads/")
-        ref = next(
-            raw.iter_refs(self._api_call, GitRefFilter(name_filter=f"heads/{short}")),
-            None,
-        )
+        ref = self._find_branch_ref(name)
         if ref is None:
             raise AzureDevOpsNotFoundError(404, f"Branch not found: {name!r}")
         return ref.object_id
@@ -406,7 +423,7 @@ class Repository:
 
         Uses the commits search endpoint's ``compareVersion`` filter, which
         returns commits reachable from ``compareVersion`` but not from
-        ``itemVersion`` — equivalent to
+        ``itemVersion`` - equivalent to
         ``git log itemVersion..compareVersion``. Setting ``itemVersion`` to
         *descendant_commit* and ``compareVersion`` to *ancestor_commit* and
         checking for an empty result means every commit reachable from
@@ -440,10 +457,7 @@ class Repository:
         Returns:
             True if the branch exists, False otherwise.
         """
-        short = name.removeprefix("refs/heads/")
-        return any(
-            raw.iter_refs(self._api_call, GitRefFilter(name_filter=f"heads/{short}"))
-        )
+        return self._find_branch_ref(name) is not None
 
     def delete_branch(
         self,
@@ -1078,7 +1092,7 @@ class Repository:
         """Return True if a file exists at a specific commit.
 
         Thin boolean wrapper over :meth:`get_item_by_commit`.  Fully
-        immutable — the result will not change for the same commit SHA.
+        immutable - the result will not change for the same commit SHA.
 
         Args:
             path: Absolute file path within the repository.
@@ -1136,7 +1150,7 @@ class Repository:
         :meth:`check_file_exists_by_branch`) and applies an ``EditFile``
         change if it does, or an ``AddFile`` change if it does not.  Unlike
         the ``_by_branch`` read methods, *branch* here accepts ``None`` which
-        also resolves to the repository's default branch — consistent with
+        also resolves to the repository's default branch - consistent with
         the read API.
 
         Note: unlike the ``_by_branch`` read methods, writing always targets

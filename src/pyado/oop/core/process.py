@@ -38,7 +38,7 @@ class Process:
     """An ADO work process template at organisation scope.
 
     Wraps a single ADO work process, giving access to all mutation
-    operations — work item type CRUD, state CRUD, field add/update/remove,
+    operations - work item type CRUD, state CRUD, field add/update/remove,
     rule CRUD, and behavior CRUD.
 
     Instances are obtained from :meth:`Organization.iter_processes`,
@@ -68,7 +68,7 @@ class Process:
 
     @property
     def id(self) -> ProcessId:
-        """Process template UUID — always known, no API call."""
+        """Process template UUID - always known, no API call."""
         return self._id
 
     @property
@@ -94,7 +94,7 @@ class Process:
 
     @property
     def org(self) -> "Organization":
-        """Organisation this process belongs to — zero-cost."""
+        """Organisation this process belongs to - zero-cost."""
         return self._org
 
     # ------------------------------------------------------------------

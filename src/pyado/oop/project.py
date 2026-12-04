@@ -28,7 +28,7 @@ class Project:
     """An Azure DevOps project resource.
 
     **ADO concept:** a project is the *namespace* within an organisation that
-    contains all other resources — repositories, pipelines, builds, work items,
+    contains all other resources - repositories, pipelines, builds, work items,
     variable groups, teams, iteration/area hierarchies, etc.  ADO REST
     endpoints use the form ``{org}/{project}/_apis/…``.  The project is
     identified by a stable UUID (``ProjectId``) but is always addressed by
@@ -44,7 +44,7 @@ class Project:
     Instances are normally obtained from :meth:`Organization.get_project` or
     :meth:`Organization.iter_projects`.
 
-    Project info is loaded lazily — the first access to :attr:`info` or
+    Project info is loaded lazily - the first access to :attr:`info` or
     :attr:`id` triggers a ``GET /projects/{name}`` call if ``info`` was not
     supplied at construction time. Call :meth:`refresh` to discard cached info
     and force a fresh fetch on next access.
@@ -85,7 +85,7 @@ class Project:
 
     @property
     def name(self) -> str:
-        """Project name — always known, no API call."""
+        """Project name - always known, no API call."""
         return self._name
 
     @property
@@ -95,7 +95,7 @@ class Project:
 
     @property
     def info(self) -> ProjectInfo:
-        """Project data — lazy-fetched on first access if not given at construction."""
+        """Project data - lazy-fetched on first access if not given at construction."""
         if self._info is None:
             self._info = raw.get_project(self._service.api_call, self._name)
         return self._info
@@ -107,7 +107,7 @@ class Project:
 
     @property
     def org(self) -> "Organization":
-        """Organisation this project belongs to — zero-cost."""
+        """Organisation this project belongs to - zero-cost."""
         return self._service.org
 
     # ------------------------------------------------------------------
@@ -131,21 +131,21 @@ class Project:
 
     @property
     def repos(self) -> ProjectRepos:
-        """The Repos section — repositories, pull requests, branches, tags."""
+        """The Repos section - repositories, pull requests, branches, tags."""
         if self._repos is None:
             self._repos = ProjectRepos(self)
         return self._repos
 
     @property
     def boards(self) -> ProjectBoards:
-        """The Boards section — work items, iterations, areas, teams."""
+        """The Boards section - work items, iterations, areas, teams."""
         if self._boards is None:
             self._boards = ProjectBoards(self)
         return self._boards
 
     @property
     def pipelines(self) -> ProjectPipelines:
-        """The Pipelines section — builds, runs, approvals, environments, agents."""
+        """The Pipelines section - builds, runs, approvals, environments, agents."""
         if self._pipelines is None:
             self._pipelines = ProjectPipelines(self)
         return self._pipelines
@@ -159,7 +159,7 @@ class Project:
 
     @property
     def settings(self) -> ProjectSettings:
-        """The Settings section — project-level configuration."""
+        """The Settings section - project-level configuration."""
         if self._settings is None:
             self._settings = ProjectSettings(self)
         return self._settings

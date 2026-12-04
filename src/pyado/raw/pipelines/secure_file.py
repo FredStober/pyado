@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TypeAlias
 from uuid import UUID
 
-from pyado.raw._core import AdoBaseModel, ApiCall
+from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef
 
 __all__ = [
     "SecureFileId",
@@ -31,8 +31,8 @@ class SecureFileInfo(AdoBaseModel):
     name: str
     created_on: datetime | None = None
     modified_on: datetime | None = None
-    created_by: str | None = None
-    modified_by: str | None = None
+    created_by: _IdentityRef | None = None
+    modified_by: _IdentityRef | None = None
 
 
 def get_secure_file_api_call(

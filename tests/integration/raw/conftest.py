@@ -2,11 +2,13 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import random
 
 import pytest
 
 from pyado import raw
+from pyado.exceptions import AzureDevOpsError
 from tests.integration.raw._support import (
     _take,
     _test_profile,
@@ -94,17 +96,17 @@ def _find_wi_build(
 
 
 def _exercise_build_tags(build_api_call: raw.ApiCall, rng: random.Random) -> None:
-    """Add three tags, delete two, leave one — exercises the tag write cycle."""
-    smoke_tag_a = f"pyado-smoke-a-{rng.randint(10000, 99999)}"
-    smoke_tag_b = f"pyado-smoke-b-{rng.randint(10000, 99999)}"
-    smoke_tag_c = f"pyado-smoke-c-{rng.randint(10000, 99999)}"
-    console.print(f"  tags: {smoke_tag_a!r}  {smoke_tag_b!r}  {smoke_tag_c!r}")
-    raw.put_build_tag(build_api_call, smoke_tag_a)
-    raw.put_build_tag(build_api_call, smoke_tag_b)
-    raw.put_build_tag(build_api_call, smoke_tag_c)
-    list(raw.iter_build_tags(build_api_call))
-    raw.delete_build_tag(build_api_call, smoke_tag_a)
-    raw.delete_build_tag(build_api_call, smoke_tag_b)
+    """Add three tags and delete them all again, even if a step fails."""
+    tags = [f"pyado-it-{name}-{rng.randint(10000, 99999)}" for name in "abc"]
+    console.print(f"  tags: {tags!r}")
+    try:
+        for tag in tags:
+            raw.put_build_tag(build_api_call, tag)
+        list(raw.iter_build_tags(build_api_call))
+    finally:
+        for tag in tags:
+            with contextlib.suppress(AzureDevOpsError):
+                raw.delete_build_tag(build_api_call, tag)
     list(raw.iter_build_tags(build_api_call))
 
 
@@ -362,7 +364,7 @@ def git_read(
         )
         raw.get_repository_item(
             repo_api_call,
-            "/nonexistent_file_smoke_test.txt",
+            "/nonexistent_file_pyado_it.txt",
             head_sha_early,
             raw.VersionDescriptorType.COMMIT,
         )

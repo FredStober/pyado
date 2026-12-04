@@ -48,7 +48,7 @@ def test_service_endpoint_write(
         return
 
     console.print("\n=== SERVICE ENDPOINT (create/update/delete) ===")
-    smoke_name = f"_smoke_{uuid.uuid4().hex[:6]}"
+    smoke_name = f"pyado-it-{uuid.uuid4().hex[:6]}"
     proj_ref = raw.ServiceEndpointProjectReference.model_validate(
         {
             "projectReference": {

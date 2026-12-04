@@ -9,13 +9,13 @@ Policy scope types
 ------------------
 Two scope variants reflect the two ways ADO applies policies:
 
-* :class:`RepoPolicyScope` — repository-level policies (``repositoryId``
+* :class:`RepoPolicyScope` - repository-level policies (``repositoryId``
   only; no branch filtering).  Used by :class:`GitRepositoryPolicy`,
   :class:`ReservedNamesPolicy`, :class:`PathLengthPolicy`,
   :class:`FileSizeRestrictionPolicy`, :class:`FileNamePolicy`,
   :class:`SearchBranchesPolicy`, and :class:`CommitAuthorEmailPolicy`.
 
-* :class:`~pyado.raw.PolicyScope` — branch-level policies
+* :class:`~pyado.raw.PolicyScope` - branch-level policies
   (``repositoryId`` + ``refName`` + ``matchKind``).  Used by the
   remaining seven policy classes.
 

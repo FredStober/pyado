@@ -34,9 +34,17 @@ class AzureDevOpsHttpError(AzureDevOpsError):
             status_code: HTTP status code.
             message: Human-readable error message from the API.
         """
-        super().__init__(message)
+        super().__init__(status_code, message)
         self.status_code = status_code
         self.message = message
+
+    def __str__(self) -> str:
+        """Return the message prefixed with the HTTP status code.
+
+        Returns:
+            ``"HTTP <status>: <message>"``.
+        """
+        return f"HTTP {self.status_code}: {self.message}"
 
 
 class AzureDevOpsAuthError(AzureDevOpsHttpError):
@@ -74,9 +82,17 @@ class AzureDevOpsRefUpdateError(AzureDevOpsError):
             ref_name: Full name of the ref whose update failed.
             update_status: The ``updateStatus`` value reported by the API.
         """
-        super().__init__(f"Update of {ref_name!r} failed: {update_status}")
+        super().__init__(ref_name, update_status)
         self.ref_name = ref_name
         self.update_status = update_status
+
+    def __str__(self) -> str:
+        """Return a readable description of the failed update.
+
+        Returns:
+            ``"Update of '<ref>' failed: <status>"``.
+        """
+        return f"Update of {self.ref_name!r} failed: {self.update_status}"
 
 
 class AzureDevOpsSessionError(AzureDevOpsError):
@@ -113,4 +129,5 @@ class AzureDevOpsThrottledError(AzureDevOpsHttpError):
             retry_after_seconds: Server-provided cooldown, if any.
         """
         super().__init__(status_code, message)
+        self.args = (status_code, message, retry_after_seconds)
         self.retry_after_seconds = retry_after_seconds

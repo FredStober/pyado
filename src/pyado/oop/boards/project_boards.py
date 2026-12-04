@@ -1,4 +1,4 @@
-"""ProjectBoards — the Boards section object for a project."""
+"""ProjectBoards - the Boards section object for a project."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
@@ -288,7 +288,7 @@ class ProjectBoards:
     ) -> list[WorkItemQuery]:
         """Return the root-level query folders for the project.
 
-        ADO exposes two root folders — "My Queries" and "Shared Queries".
+        ADO exposes two root folders - "My Queries" and "Shared Queries".
         Use :meth:`get_query_folder` with a folder's ``id`` to drill into
         a specific folder.
 

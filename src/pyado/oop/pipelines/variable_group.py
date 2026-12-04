@@ -31,23 +31,23 @@ class VariableGroup:
     <https://learn.microsoft.com/rest/api/azure/devops/distributedtask/variablegroups>`_).
     Each entry is a :class:`~pyado.raw.VariableInfo` with a string value and
     an optional ``isSecret`` flag.  When ``isSecret`` is ``True`` ADO stores
-    the value encrypted and returns ``null`` on subsequent GETs — the value
+    the value encrypted and returns ``null`` on subsequent GETs - the value
     is **write-only**.  A variable group may be backed by Azure Key Vault
     (``type='AzureKeyVault'``) instead of the native ADO store
     (``type='Vsts'``); in that case ``providerData`` carries the Key Vault
     configuration.  Pipeline permission grants for variable groups are
-    **additive** — the API can never remove a grant made by another pipeline
+    **additive** - the API can never remove a grant made by another pipeline
     or via the portal.
 
     **Why it exists:** the ADO variable-group PUT endpoint has two quirks that
     ``VariableGroup`` hides from callers:
 
-    * **Full-replace semantics** — every PUT must carry the *complete* set of
+    * **Full-replace semantics** - every PUT must carry the *complete* set of
       variables, not just the changed ones.  :meth:`set_variable` and
       :meth:`delete_variable` fetch the current state, apply the targeted
       change, then write back the full set.
 
-    * **Mandatory project references** — the PUT body must contain at least
+    * **Mandatory project references** - the PUT body must contain at least
       one entry in ``variableGroupProjectReferences`` even though the GET
       response often omits the field (returns ``null``).
       :meth:`_project_refs` synthesises a minimal entry from the owning
@@ -58,7 +58,7 @@ class VariableGroup:
     :meth:`ProjectPipelines.library.iter_variable_groups` or
     :meth:`ProjectPipelines.library.get_variable_group`.
 
-    Variable groups are not cached — each factory call returns a fresh
+    Variable groups are not cached - each factory call returns a fresh
     instance.
 
     Attributes:
@@ -119,12 +119,12 @@ class VariableGroup:
 
     @property
     def project(self) -> "Project":
-        """Project this variable group belongs to — zero-cost."""
+        """Project this variable group belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this variable group belongs to — zero-cost."""
+        """Organisation this variable group belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

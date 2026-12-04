@@ -68,7 +68,7 @@ def test_test_plans_mocked_lifecycle(project_api_call: raw.ApiCall) -> None:
     ]
     with patch.object(requests.Session, "request", side_effect=responses):
         created = raw.post_test_plan(
-            project_api_call, raw.TestPlanCreateRequest(name="pyado-smoke")
+            project_api_call, raw.TestPlanCreateRequest(name="pyado-it")
         )
         assert [p.id for p in raw.iter_test_plans(project_api_call)] == [3]
         assert created.root_suite is not None

@@ -1,7 +1,7 @@
 """Azure DevOps vssps identity and graph-group API wrappers.
 
 All endpoints in this module live on ``https://vssps.dev.azure.com/{org}/``.
-Using the relative-path form ``/{org}/`` returns 404 HTML responses — this
+Using the relative-path form ``/{org}/`` returns 404 HTML responses - this
 module always constructs the full absolute base URL.
 """
 # Copyright (c) 2023, Fred Stober
@@ -43,7 +43,7 @@ __all__ = [
     "put_graph_membership",
 ]
 
-# Full absolute base URL for the vssps service — relative paths return 404.
+# Full absolute base URL for the vssps service - relative paths return 404.
 _VSSPS_URL_TEMPLATE = "https://vssps.dev.azure.com/{org}"
 
 

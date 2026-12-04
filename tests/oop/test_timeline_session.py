@@ -662,6 +662,18 @@ class TestBatch:
         with pytest.raises(AzureDevOpsSessionError, match="twice in one batch"):
             write_the_same_record_twice()
 
+    def test_attach_log_is_queued_inside_a_batch(
+        self, session: TimelineSession, ado: FakeAdo
+    ) -> None:
+        """attach_log joins the batch instead of sending its own PATCH."""
+        task = session.create_task("Logged", under=session.find("Job"))
+        before = sum(1 for m, _ in ado.requests_seen if m == "PATCH")
+        with session.batch():
+            session.attach_log(task)
+            assert sum(1 for m, _ in ado.requests_seen if m == "PATCH") == before
+        assert sum(1 for m, _ in ado.requests_seen if m == "PATCH") == before + 1
+        assert ado.records[str(task.record_id)]["log"] is not None
+
     def test_batch_cannot_nest(self, session: TimelineSession) -> None:
         with contextlib.ExitStack() as stack:
             stack.enter_context(session.batch())

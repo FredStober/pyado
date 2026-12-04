@@ -63,7 +63,7 @@ class WorkItem:
     :meth:`ProjectBoards.iter_work_items`, or
     :meth:`ProjectBoards.create_work_item`.
 
-    Work items are not cached — each factory call returns a fresh instance
+    Work items are not cached - each factory call returns a fresh instance
     with the current API state. Call :meth:`refresh` to re-fetch the info
     from the API at any time.
 
@@ -156,12 +156,12 @@ class WorkItem:
 
     @property
     def project(self) -> "Project":
-        """Project this work item belongs to — zero-cost."""
+        """Project this work item belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this work item belongs to — zero-cost."""
+        """Organisation this work item belongs to - zero-cost."""
         return self._project.org
 
     def get_field(self, field: WorkItemField) -> Any:
@@ -238,6 +238,7 @@ class WorkItem:
             tag: Tag name to add.
         """
         _work_item.add_work_item_tag(self._api_call, tag)
+        self._info = None
 
     def remove_tag(self, tag: str) -> None:
         """Remove a tag from the work item.
@@ -248,6 +249,7 @@ class WorkItem:
             tag: Tag name to remove.
         """
         _work_item.remove_work_item_tag(self._api_call, tag)
+        self._info = None
 
     def sync_tags(self, desired: set[str]) -> None:
         """Synchronise work item tags to match *desired* exactly.
@@ -260,6 +262,7 @@ class WorkItem:
                 after the call.
         """
         _work_item.sync_work_item_tags(self._api_call, desired)
+        self._info = None
 
     # ------------------------------------------------------------------
     # Comments
@@ -280,7 +283,7 @@ class WorkItem:
 
         Args:
             text: Comment body text (HTML or Markdown depending on format).
-            comment_format: Format of the comment body — ``"html"`` (default)
+            comment_format: Format of the comment body - ``"html"`` (default)
                 or ``"markdown"``.
 
         Returns:
@@ -304,9 +307,11 @@ class WorkItem:
         Returns:
             WorkItemAttachmentRef with the ID and URL of the uploaded file.
         """
-        return _work_item.add_work_item_attachment(
+        ref = _work_item.add_work_item_attachment(
             self._project.api_call, self.info.id, filename, content
         )
+        self._info = None
+        return ref
 
     def download_attachment(self, ref: WorkItemAttachmentRef) -> bytes:
         """Download the raw bytes of an uploaded attachment.
@@ -348,6 +353,7 @@ class WorkItem:
         )
         _work_item.add_work_item_link(self._api_call, relation)
         self._info = None
+        other.refresh()  # ADO adds the reverse relation on *other* too
 
     def create_child(
         self,
@@ -383,7 +389,7 @@ class WorkItem:
             multiline_fields_format=multiline_fields_format,
         )
         child.add_link(self, WorkItemRelationType.PARENT)
-        return child
+        return child  # add_link already invalidated ``self`` (the parent)
 
     def link_pull_request(
         self,
@@ -455,7 +461,7 @@ class WorkItem:
     ) -> Iterator[WorkItemRelation]:
         """Iterate over all relations on this work item.
 
-        Returns every relation regardless of type — work item links,
+        Returns every relation regardless of type - work item links,
         artifact links (PRs, builds, commits), attached files, and
         hyperlinks.  Filter by *rel_type* to narrow the result.
 
@@ -601,9 +607,12 @@ class WorkItem:
     def remove_link(self, relation: WorkItemRelation) -> None:
         """Remove a specific relation from this work item.
 
-        Scans the current ``info.relations`` list for a matching entry by
-        ``rel`` type and ``url``, then removes it via a JSON Patch remove
-        operation.
+        Re-reads the work item first (a relation is removed by its position,
+        and a cached position may be stale), scans ``info.relations`` for a
+        matching entry by ``rel`` type and ``url``, then removes it via a JSON
+        Patch remove operation.  The reverse relation on the other work item
+        disappears too, so a cached counterpart is not kept in sync here;
+        call :meth:`refresh` on it if you hold one.
 
         Args:
             relation: The WorkItemRelation to remove.  Must be one of the
@@ -612,6 +621,7 @@ class WorkItem:
         Raises:
             ValueError: If the relation is not found on the work item.
         """
+        self._info = None
         for idx, rel in enumerate(self.info.relations):
             if rel.rel == relation.rel and rel.url == relation.url:
                 self._info = _work_item.remove_work_item_link(self._api_call, idx)

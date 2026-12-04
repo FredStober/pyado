@@ -371,11 +371,11 @@ def get_process_info(
 
     Calls five ADO endpoints in sequence:
 
-    1. ``GET /_apis/work/processes/{templateTypeId}`` — process detail
-    2. ``GET /_apis/work/processes/{id}/workitemtypes`` — WITs in process
+    1. ``GET /_apis/work/processes/{templateTypeId}`` - process detail
+    2. ``GET /_apis/work/processes/{id}/workitemtypes`` - WITs in process
     3. Per WIT: states, rules, and fields
     4. ``GET /_apis/work/processes/{id}/behaviors``
-    5. ``GET /{project}/_apis/wit/fields`` — all project fields
+    5. ``GET /{project}/_apis/wit/fields`` - all project fields
 
     Args:
         org_api_call: Organisation-level ADO API call.

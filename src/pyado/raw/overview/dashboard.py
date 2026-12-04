@@ -100,7 +100,7 @@ def iter_dashboards(
             (from ``make_team_api_call``).
 
     Yields:
-        DashboardInfo for each dashboard (without widgets — widgets are
+        DashboardInfo for each dashboard (without widgets - widgets are
         only present in the detail response, see ``get_dashboard``).
     """
     result = team_api_call.get(

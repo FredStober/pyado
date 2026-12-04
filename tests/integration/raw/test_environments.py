@@ -37,7 +37,7 @@ def test_environment_lifecycle(project_api_call: raw.ApiCall) -> None:
     env = raw.post_environment(
         project_api_call,
         raw.EnvironmentRequest(
-            name=f"pyado-smoke-{uuid.uuid4().hex[:8]}",
+            name=f"pyado-it-{uuid.uuid4().hex[:8]}",
             description="Created by the raw integration tests.",
         ),
     )

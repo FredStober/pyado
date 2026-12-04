@@ -56,7 +56,7 @@ class PullRequest:
     :meth:`Repository.iter_pull_requests`, or
     :meth:`Repository.create_pull_request`.
 
-    Pull requests are not cached — each factory call returns a fresh instance.
+    Pull requests are not cached - each factory call returns a fresh instance.
     Call :meth:`refresh` to re-fetch the info from the API at any time.
 
     The ``info`` attribute holds either a :class:`~pyado.raw.PullRequestListItem`
@@ -148,7 +148,7 @@ class PullRequest:
 
     @property
     def repo(self) -> "Repository":
-        """Repository this pull request belongs to — zero-cost."""
+        """Repository this pull request belongs to - zero-cost."""
         return self._repo
 
     def iter_policy_evaluations(self) -> Iterator[PolicyEvaluation]:
@@ -174,12 +174,12 @@ class PullRequest:
 
     @property
     def project(self) -> "Project":
-        """Project this pull request belongs to — zero-cost."""
+        """Project this pull request belongs to - zero-cost."""
         return self._repo.project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this pull request belongs to — zero-cost."""
+        """Organisation this pull request belongs to - zero-cost."""
         return self._repo.org
 
     # ------------------------------------------------------------------
@@ -227,6 +227,7 @@ class PullRequest:
             comment=comment,
         )
         _work_item.add_work_item_link(work_item.api_call, relation)
+        work_item.refresh()
 
     # ------------------------------------------------------------------
     # Tags
@@ -539,7 +540,7 @@ class PullRequest:
         """Add a single work item to the pull request's work item refs.
 
         Reads the current work item refs, adds *wi_id* if not already present,
-        and writes the updated list back.  The operation is idempotent — if
+        and writes the updated list back.  The operation is idempotent - if
         *wi_id* is already linked, no PATCH is made.
 
         This wraps :meth:`iter_work_item_ids` and :meth:`set_work_item_refs`:

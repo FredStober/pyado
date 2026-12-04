@@ -23,7 +23,12 @@ from pyado.raw import (
     JsonPatchAdd,
     get_session,
 )
-from pyado.raw._core import _BearerAuth, _get_content_type, _is_json_patch
+from pyado.raw._core import (
+    Segment,
+    _BearerAuth,
+    _get_content_type,
+    _is_json_patch,
+)
 
 BASE_URL = "https://dev.azure.com/org/"
 
@@ -207,6 +212,50 @@ class TestApiCallBuildCall:
         result = api_call.build_call("resource", parameters={"extra": "value"})
         assert result.parameters["base"] == "param"
         assert result.parameters["extra"] == "value"
+
+    @staticmethod
+    def test_build_call_explicit_version_overrides_inherited() -> None:
+        """A version passed later replaces the inherited api-version."""
+        api_call = ApiCall(url=BASE_URL).build_call("a", version="7.0")
+        result = api_call.build_call("b", version="7.1")
+        assert result.parameters["api-version"] == "7.1"
+
+    @staticmethod
+    def test_build_call_explicit_parameter_overrides_inherited() -> None:
+        """An explicit parameter wins over an inherited one with the same name."""
+        api_call = ApiCall(url=BASE_URL, parameters={"top": 1})
+        result = api_call.build_call("resource", parameters={"top": 5})
+        assert result.parameters["top"] == 5
+        assert api_call.parameters == {"top": 1}
+
+    @staticmethod
+    def test_build_call_does_not_mutate_callers_parameters() -> None:
+        """The dict passed by the caller is left untouched."""
+        params: dict[str, int | str | bool] = {"x": 1}
+        ApiCall(url=BASE_URL).build_call("resource", parameters=params, version="7.1")
+        assert params == {"x": 1}
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("segment", "encoded"),
+        [
+            ("a?x=1", "a%3Fx%3D1"),
+            ("a#b", "a%23b"),
+            ("My Proj", "My%20Proj"),
+            ("50%", "50%25"),
+            ("Sprint 1/Week 2", "Sprint%201/Week%202"),
+        ],
+    )
+    def test_build_call_encodes_segments(segment: str, encoded: str) -> None:
+        """Reserved characters in a segment cannot change the shape of the URL."""
+        result = ApiCall(url=BASE_URL).build_call("res", segment)
+        assert result.url.unicode_string() == f"{BASE_URL}res/{encoded}"
+
+    @staticmethod
+    def test_segment_encodes_slash() -> None:
+        """A Segment stays exactly one path segment."""
+        result = ApiCall(url=BASE_URL).build_call("res", Segment("a/b"))
+        assert result.url.unicode_string() == f"{BASE_URL}res/a%2Fb"
 
     @staticmethod
     def test_build_call_inherits_session() -> None:
@@ -494,6 +543,30 @@ class TestApiCallRequest:
             pytest.raises(ConnectionResetError),
         ):
             ApiCall._request("GET", api_call)
+
+    @staticmethod
+    def test_requests_connection_error_is_retried(api_call: ApiCall) -> None:
+        """``requests`` wraps a reset in ConnectionError; that is retried too."""
+        mock_response = make_mock_response(json_data={"ok": True})
+        side_effects = [requests.exceptions.ConnectionError("reset"), mock_response]
+        with patch.object(requests.Session, "request", side_effect=side_effects) as req:
+            result = ApiCall._request("DELETE", api_call)
+        assert result == {"ok": True}
+        assert req.call_count == 2
+
+    @staticmethod
+    @pytest.mark.parametrize("method", ["POST", "PATCH"])
+    def test_non_idempotent_methods_are_not_replayed(
+        api_call: ApiCall, method: str
+    ) -> None:
+        """A POST/PATCH is sent once: the server may already have applied it."""
+        error = requests.exceptions.ConnectionError("reset")
+        with (
+            patch.object(requests.Session, "request", side_effect=[error]) as req,
+            pytest.raises(requests.exceptions.ConnectionError),
+        ):
+            ApiCall._request(method, api_call, json={"a": 1})
+        assert req.call_count == 1
 
 
 class TestApiCallHttpMethods:

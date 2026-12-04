@@ -87,12 +87,12 @@ class SecureFile:
 
     @property
     def project(self) -> "Project":
-        """Project this secure file belongs to — zero-cost."""
+        """Project this secure file belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this secure file belongs to — zero-cost."""
+        """Organisation this secure file belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

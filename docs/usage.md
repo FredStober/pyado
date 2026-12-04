@@ -62,7 +62,7 @@ Install pyado and run the five most common operations in under a minute.
 $ pip install pyado
 ```
 
-Set your credentials in the environment — every ADO personal access token
+Set your credentials in the environment - every ADO personal access token
 (PAT) works:
 
 ```console
@@ -94,11 +94,11 @@ print(build.id, build.number)
 
 # 5. Read a file from a repository
 repo = proj.repos.get_repository("backend")
-content = repo.get_file_at_branch("/pyproject.toml", "main")
+content = repo.get_file_by_branch("/pyproject.toml", "main")
 print(content[:200])
 ```
 
-All five examples above work identically in CI/CD pipelines — the
+All five examples above work identically in CI/CD pipelines - the
 `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI` and `SYSTEM_ACCESSTOKEN` variables that
 ADO injects into agent jobs are recognised automatically.
 
@@ -174,7 +174,7 @@ from azure.identity import DefaultAzureCredential
 
 svc = pyado.AzureDevOpsService(
     org="https://dev.azure.com/myorg",
-    credential=DefaultAzureCredential(),
+    azure_credentials=DefaultAzureCredential(),
 )
 
 # Navigate to a project
@@ -250,18 +250,18 @@ print(proj.name, proj.id)
 # Force a fresh fetch
 proj.refresh()
 
-# Access the owning org — zero API calls
+# Access the owning org - zero API calls
 assert proj.org is org
 
-# Section objects — the main entry points for all sub-resources
-proj.repos  # ProjectRepos   — repositories, pull requests, branches, tags
-proj.boards  # ProjectBoards  — work items, iterations, areas, teams
-proj.pipelines  # ProjectPipelines — builds, runs, approvals, environments, library
-proj.search  # ProjectSearch  — code, work item, wiki, package search
-proj.settings  # ProjectSettings — policies, process info
-proj.pipelines.library  # PipelineLibrary — variable groups, secure files
+# Section objects - the main entry points for all sub-resources
+proj.repos  # ProjectRepos   - repositories, pull requests, branches, tags
+proj.boards  # ProjectBoards  - work items, iterations, areas, teams
+proj.pipelines  # ProjectPipelines - builds, runs, approvals, environments, library
+proj.search  # ProjectSearch  - code, work item, wiki, package search
+proj.settings  # ProjectSettings - policies, process info
+proj.pipelines.library  # PipelineLibrary - variable groups, secure files
 
-# Teams (convenience — delegates to proj.boards)
+# Teams (convenience - delegates to proj.boards)
 for team in proj.iter_teams():
     print(team.name)
 default_team = proj.get_default_team()
@@ -269,7 +269,7 @@ default_team = proj.get_default_team()
 # Wikis
 for wiki in proj.iter_wikis():
     print(wiki.name, wiki.type)
-    pages = wiki.get_pages(recursion_level=2)
+    pages = wiki.list_pages(recursion_level=2)
 
 # Dashboards
 for dashboard in proj.iter_dashboards():  # all teams
@@ -291,9 +291,9 @@ for repo in proj.repos.iter_repositories():
     print(repo.name)
 
 # File content
-text = repo.get_file_at_branch("/config.json", "main")
-text = repo.get_file_at_commit("/config.json", "abc123")
-raw_bytes = repo.get_file_bytes_at_branch("/image.png", "main")
+text = repo.get_file_by_branch("/config.json", "main")
+text = repo.get_file_by_commit("/config.json", "abc123")
+raw_bytes = repo.get_file_bytes_by_branch("/image.png", "main")
 
 # Git refs
 for ref in repo.iter_refs(name_filter="heads/release/"):
@@ -304,8 +304,8 @@ repo.create_branch("feature/new-branch", from_commit="abc123")
 repo.delete_branch("feature/old-branch", current_commit="def456")
 
 # Single-file commit helpers
-repo.delete_file("main", "/old_config.json", "chore: remove old config")
-repo.rename_file("main", "/a.json", "/b.json", "refactor: rename config")
+repo.commit_file_delete("main", "/old_config.json", "chore: remove old config")
+repo.commit_file_rename("main", "/a.json", "/b.json", "refactor: rename config")
 
 # Ahead/behind statistics
 stats = repo.get_statistics("feature/my-branch")
@@ -320,12 +320,12 @@ commit = repo.get_commit("abc123")
 for change in repo.iter_commit_diff("abc123", "def456"):
     print(change.change_type, change.item.path)
 
-# Ancestry check — is "abc123" reachable from "def456"?
+# Ancestry check - is "abc123" reachable from "def456"?
 if repo.is_ancestor("abc123", "def456"):
     print("def456 descends from abc123")
 
 # ACL
-acl = repo.get_acl()
+acl = repo.list_acl()
 ```
 
 ### Tag
@@ -341,10 +341,10 @@ for tag in proj.repos.iter_git_tags("myrepo"):
 tags = proj.repos.list_git_tags("myrepo")  # list variant
 
 # Create a lightweight tag
-repo.create_tag("v1.2.3", "abc123")
+repo.create_git_tag("v1.2.3", "abc123")
 
 # Delete a tag
-repo.remove_git_tag("v1.2.3", "abc123")  # requires current commit SHA
+repo.delete_git_tag("v1.2.3", "abc123")  # requires current commit SHA
 
 # Work with Tag objects
 tag = next(proj.repos.iter_git_tags("myrepo"))
@@ -372,8 +372,11 @@ result = repo.commit(
 print(result.commits[0].commit_id)
 
 # Advanced: build ref updates and commits manually
-ref_update = repo.make_ref_update("main")  # fetches current HEAD
-result = repo.push_commits([ref_update], [pyado.make_commit("msg", [...])])
+ref_update = pyado.make_ref_update("main", current_head_sha)
+commit = pyado.GitPushCommit(
+    comment="msg", changes=[...]
+)  # see "Pushing multiple changes"
+result = repo.push_commits([ref_update], [commit])
 ```
 
 ### Pull Request
@@ -407,20 +410,20 @@ print(pr.created_by, pr.description)
 # Re-fetch
 pr.refresh()
 
-# Back-navigation — zero API calls
+# Back-navigation - zero API calls
 assert pr.repo is repo
 assert pr.project is proj
 
 # Labels
-pr.add_label("ready-to-merge")
-pr.remove_label("do-not-merge")
-labels = pr.get_labels()
+pr.add_tag("ready-to-merge")
+pr.remove_tag("do-not-merge")
+labels = pr.list_tags()
 
 # Reviewers
 pr.add_reviewer("<identity-id>", is_required=True)
 pr.remove_reviewer("<identity-id>")
 pr.vote("<identity-id>", PullRequestVote.APPROVED)
-reviewers = pr.get_reviewers()
+reviewers = pr.list_reviewers()
 
 # Threads (review comments)
 thread = pr.add_thread(
@@ -487,7 +490,7 @@ for wi in proj.boards.iter_work_items(
     print(wi.title)
 
 # Batch fetch (efficient when you have IDs already)
-items = proj.boards.get_work_items([123, 456, 789])
+items = proj.boards.list_work_items_by_ids([123, 456, 789])
 
 # Create
 wi = proj.boards.create_work_item(
@@ -509,12 +512,12 @@ wi.refresh()
 # Tags
 wi.add_tag("reviewed")
 wi.remove_tag("needs-work")
-tags = wi.get_tags()
+tags = wi.list_tags()
 
 # Comments
 comment = wi.add_comment("Confirmed in staging.", comment_format="markdown")
-wi.update_comment(comment.id, "Confirmed — closing.")
-wi.delete_comment(comment.id)
+wi.update_comment(comment.id, "Confirmed - closing.")
+wi.remove_comment(comment.id)
 for comment in wi.iter_comments():
     print(comment.created_by.display_name, comment.text)
 
@@ -541,7 +544,7 @@ wi.move(iteration_path="MyProject\\Sprint 42")
 wi.move(area_path="MyProject\\Team A")
 wi.move(iteration_path="MyProject\\Sprint 42", area_path="MyProject\\Team A")
 
-# Delete (soft — restorable from Recycle Bin for 30 days)
+# Delete (soft - restorable from Recycle Bin for 30 days)
 wi.delete()
 
 # Destroy permanently (skips the Recycle Bin; cannot be undone)
@@ -559,7 +562,7 @@ print(build.source_branch, build.source_version)
 print(build.start_time, build.finish_time, build.queue_time)
 print(build.requested_by, build.requested_for)
 
-# Pipeline definition back-reference — zero API calls
+# Pipeline definition back-reference - zero API calls
 print(build.pipeline.name)
 
 # Pipeline run back-reference (Pipelines v2)
@@ -739,7 +742,7 @@ vg.set_variable("MY_VAR", "new-value")
 vg.set_variable("SECRET_VAR", "secret", is_secret=True)
 
 # Delete a variable
-vg.delete_variable("OLD_VAR")
+vg.unset_variable("OLD_VAR")
 
 # Replace the whole variable map
 vg.update(
@@ -791,7 +794,7 @@ team.remove_iteration(iteration_id)  # also available as raw.delete_team_iterati
 # Members
 for member in team.iter_members():
     print(member.identity.display_name)
-members = team.get_members()  # returns a list
+members = team.list_members()  # returns a list
 
 # Team dashboards
 for dashboard in team.iter_dashboards():
@@ -891,7 +894,7 @@ for pt in proj.settings.iter_policy_types():
     print(pt.id, pt.display_name)
 pt = proj.settings.get_policy_type(type_id)
 
-# Process info — WITs, behaviors, fields for the project's process template
+# Process info - WITs, behaviors, fields for the project's process template
 process = proj.settings.get_process_info()
 print(process.name, process.customization_type)
 for wit in process.work_item_types:
@@ -936,7 +939,7 @@ for record in env.iter_deployments(top=10):
 > (`patch_pipeline_permission` with `PipelineResourceType.ENVIRONMENT`) or the
 > deployment job waits at "Checkpoint.Authorization" (`inProgress`) until it is.
 
-### Pipeline library — secure files
+### Pipeline library - secure files
 
 ```python
 # Secure files stored in the pipeline library
@@ -1022,13 +1025,13 @@ from pyado.raw import ApiCall, get_session
 
 session = get_session(pat="<your-pat>")
 
-# Project-level — used by the vast majority of functions
+# Project-level - used by the vast majority of functions
 api = ApiCall(
     session=session,
     url="https://dev.azure.com/<organisation>/<project>/_apis/",
 )
 
-# Organisation-level — needed for iter_projects and cross-project PR listing
+# Organisation-level - needed for iter_projects and cross-project PR listing
 org_api = ApiCall(
     session=session,
     url="https://dev.azure.com/<organisation>/_apis/",
@@ -1042,7 +1045,7 @@ specific resource (a repository, a work item, a build, …). Under the hood they
 call `build_call()`, which appends path segments and merges query parameters
 while keeping the same token.
 
-`ApiCall` is an immutable Pydantic model — `build_call` always returns a *new*
+`ApiCall` is an immutable Pydantic model - `build_call` always returns a *new*
 `ApiCall` and never modifies the original.  This makes it safe to derive
 multiple scoped calls from a single parent and use them concurrently.
 
@@ -1063,7 +1066,7 @@ pr_api = get_pull_request_api_call(api, repo_id, pr_id=42)  # → …/git/pullre
 You can also call `build_call()` yourself if you need a custom scoped call:
 
 ```python
-custom = api.build_call("wit", "workitems", 42, version="7.0")
+custom = api.build_call("wit", "workitems", 42, version="7.1")
 ```
 
 ### Authentication
@@ -1086,7 +1089,7 @@ from azure.identity import DefaultAzureCredential
 session = get_session(azure_credentials=DefaultAzureCredential())
 ```
 
-> **Session reuse.** `ApiCall` holds no HTTP state itself — state lives in the
+> **Session reuse.** `ApiCall` holds no HTTP state itself - state lives in the
 > session keyed on the token string.  Constructing a new `ApiCall` with the
 > same session reuses the same underlying TCP connection pool, so there is no
 > penalty for building derived `ApiCall` objects via `build_call` or the
@@ -1117,13 +1120,13 @@ IDs per call, the ADO API limit):
 
 ```python
 from pyado.raw import (
-    ApiCall,
+    WorkItemBatchRequest,
     get_work_item_api_call,
     get_work_item,
     post_work_items_batch,
 )
 
-items = post_work_items_batch(api, ids=[123, 456, 789])
+items = post_work_items_batch(api, WorkItemBatchRequest(ids=[123, 456, 789]))
 for item in items:
     print(item.id, item.fields["System.Title"], item.fields.get("System.State"))
 ```
@@ -1131,8 +1134,10 @@ for item in items:
 To fetch a single item and include its relations (parent links, attached files, …):
 
 ```python
+from pyado.raw import WorkItemExpand
+
 wi_api = get_work_item_api_call(api, 123)
-item = get_work_item(wi_api, expand_relations=True)
+item = get_work_item(wi_api, expand=WorkItemExpand.RELATIONS)
 
 for relation in item.relations or []:
     print(relation.rel, relation.url)
@@ -1142,7 +1147,9 @@ To limit which fields come back (useful for large batches where you only need
 a few columns):
 
 ```python
-items = post_work_items_batch(api, ids=ids, fields=["System.Id", "System.Title"])
+items = post_work_items_batch(
+    api, WorkItemBatchRequest(ids=ids, fields=["System.Id", "System.Title"])
+)
 for item in items:
     print(item.id, item.fields["System.Title"])
 ```
@@ -1154,7 +1161,7 @@ WIQL (Work Item Query Language) is ADO's SQL-like query language. Use
 refs only contain IDs; pass them to `post_work_items_batch` to get full data:
 
 ```python
-from pyado.raw import post_wiql, post_work_items_batch
+from pyado.raw import WorkItemBatchRequest, post_wiql, post_work_items_batch
 
 refs = post_wiql(
     api,
@@ -1164,33 +1171,39 @@ refs = post_wiql(
     "ORDER BY [System.CreatedDate] DESC",
 )
 ids = [ref.id for ref in refs]
-for item in post_work_items_batch(api, ids=ids):
+for item in post_work_items_batch(api, WorkItemBatchRequest(ids=ids)):
     print(item.id, item.fields["System.Title"])
 ```
 
 ### Creating work items
 
-`post_work_item` requires at minimum `"System.WorkItemType"` in the `fields`
-dict. Every other ADO field reference name is optional. Optionally attach
-relations (parent links, artifact links, …) at creation time:
+`post_work_item` takes the work item type and a list of JSON Patch
+operations (`JsonPatchAdd`). Every ADO field reference name is a
+`/fields/<name>` path. Relations (parent links, artifact links, …) can be added
+at creation time with a `/relations/-` operation:
 
 ```python
-from pyado.raw import post_work_item, WorkItemRelation
+from pyado.raw import JsonPatchAdd, WorkItemRelation, post_work_item
 
+parent_link = WorkItemRelation(
+    rel="System.LinkTypes.Hierarchy-Reverse",  # parent link
+    url="https://dev.azure.com/org/project/_workitems/edit/100",
+)
 task = post_work_item(
     api,
-    work_item_type="Task",
-    fields={
-        "System.Title": "Investigate memory leak",
-        "System.Description": "Heap grows unbounded under load.",
-        "System.AreaPath": "MyProject\\Backend",
-        "System.AssignedTo": "jane@example.com",
-    },
-    relations=[
-        WorkItemRelation(
-            rel="System.LinkTypes.Hierarchy-Reverse",  # parent link
-            url="https://dev.azure.com/org/project/_workitems/edit/100",
-        )
+    "Task",
+    [
+        JsonPatchAdd(path="/fields/System.Title", value="Investigate memory leak"),
+        JsonPatchAdd(
+            path="/fields/System.Description",
+            value="Heap grows unbounded under load.",
+        ),
+        JsonPatchAdd(path="/fields/System.AreaPath", value="MyProject\\Backend"),
+        JsonPatchAdd(path="/fields/System.AssignedTo", value="jane@example.com"),
+        JsonPatchAdd(
+            path="/relations/-",
+            value=parent_link.model_dump(mode="json", exclude_defaults=True),
+        ),
     ],
 )
 print(f"Created #{task.id}")
@@ -1198,32 +1211,37 @@ print(f"Created #{task.id}")
 
 ### Updating work items
 
-`patch_work_item` takes a dict of field reference names to new values. Use
-`multiline_fields_format` to tell ADO to render a text field as markdown.
+`patch_work_item` takes a list of JSON Patch operations. Add a
+`/multilineFieldsFormat/<field>` operation to tell ADO to render a text field as
+markdown.
 
 > **Why the unusual API shape?** ADO's Work Item Tracking API uses [JSON Patch]
-> (RFC 6902) for all mutations — not a regular JSON body.  Every field value and
+> (RFC 6902) for all mutations - not a regular JSON body.  Every field value and
 > every relation is expressed as an `{"op": "add", "path": "/fields/…", "value": …}`
-> operation.  pyado constructs the patch document from the plain `fields` dict so
-> callers never have to think about the protocol.  The `multiline_fields_format`
-> parameter adds additional patch operations of the form
-> `/multilineFieldsFormat/<field>` that tell ADO which format to use when
-> rendering multiline text in the UI.
+> operation.  The raw layer takes the operations as `JsonPatchAdd` / `JsonPatchRemove`
+> models; the OOP layer (`WorkItem.update`) builds them from a plain `fields`
+> dict.  Operations of the form `/multilineFieldsFormat/<field>` tell ADO which
+> format to use when rendering multiline text in the UI.
 
 [JSON Patch]: https://jsonpatch.com/
 
 ```python
-from pyado.raw import get_work_item_api_call, patch_work_item
+from pyado.raw import JsonPatchAdd, get_work_item_api_call, patch_work_item
 
 wi_api = get_work_item_api_call(api, 123)
 
 patch_work_item(
     wi_api,
-    fields={
-        "System.State": "Resolved",
-        "System.Description": "## Fix\nReverted the offending commit.",
-    },
-    multiline_fields_format={"System.Description": "markdown"},
+    [
+        JsonPatchAdd(path="/fields/System.State", value="Resolved"),
+        JsonPatchAdd(
+            path="/fields/System.Description",
+            value="## Fix\nReverted the offending commit.",
+        ),
+        JsonPatchAdd(
+            path="/multilineFieldsFormat/System.Description", value="markdown"
+        ),
+    ],
 )
 ```
 
@@ -1235,7 +1253,12 @@ current tags from `item.fields["System.Tags"]` and write them back with
 `patch_work_item`:
 
 ```python
-from pyado.raw import get_work_item_api_call, get_work_item, patch_work_item
+from pyado.raw import (
+    JsonPatchAdd,
+    get_work_item,
+    get_work_item_api_call,
+    patch_work_item,
+)
 
 wi_api = get_work_item_api_call(api, 123)
 
@@ -1248,7 +1271,10 @@ current_tags = [
 # Add a tag (case-insensitive dedup)
 if "reviewed" not in [t.lower() for t in current_tags]:
     current_tags.append("reviewed")
-patch_work_item(wi_api, fields={"System.Tags": "; ".join(current_tags)})
+patch_work_item(
+    wi_api,
+    [JsonPatchAdd(path="/fields/System.Tags", value="; ".join(current_tags))],
+)
 ```
 
 > **OOP shortcut:** `wi.add_tag("reviewed")` and `wi.remove_tag("hotfix")` on
@@ -1331,7 +1357,7 @@ to the work item via a patch.
 
 > **Partial failure.** If the second step fails after the file has already been
 > uploaded, the file exists in the attachment store but is not linked to any work
-> item.  Retrying the call uploads a second copy — ADO does not de-duplicate by
+> item.  Retrying the call uploads a second copy - ADO does not de-duplicate by
 > content.  The orphaned upload does no harm; it is simply inaccessible.
 
 ```python
@@ -1340,22 +1366,27 @@ from pyado.raw import (
     get_work_item_api_call,
     post_work_item_attachment_upload,
     patch_work_item,
+    JsonPatchAdd,
     WorkItemRelation,
 )
 
 wi_api = get_work_item_api_call(api, 123)
 report = pathlib.Path("report.html").read_bytes()
 
-# Step 1 — upload
+# Step 1 - upload
 ref = post_work_item_attachment_upload(api, filename="report.html", content=report)
 print(ref.url)  # permanent download URL
 
-# Step 2 — link to the work item
+# Step 2 - link to the work item
+attachment = WorkItemRelation(
+    rel="AttachedFile", url=ref.url, attributes={"comment": "Test report"}
+)
 patch_work_item(
     wi_api,
-    relations=[
-        WorkItemRelation(
-            rel="AttachedFile", url=ref.url, attributes={"comment": "Test report"}
+    [
+        JsonPatchAdd(
+            path="/relations/-",
+            value=attachment.model_dump(mode="json", exclude_defaults=True),
         )
     ],
 )
@@ -1370,17 +1401,26 @@ ADO's artifact URL format for a pull request is
 Add an `ArtifactLink` relation via `patch_work_item`:
 
 ```python
-from pyado.raw import get_work_item_api_call, patch_work_item, WorkItemRelation
+from pyado.raw import (
+    JsonPatchAdd,
+    WorkItemRelation,
+    get_work_item_api_call,
+    patch_work_item,
+)
 
 artifact_url = f"vstfs:///Git/PullRequestId/{project_id}%2F{repo_id}%2F{pr_id}"
 wi_api = get_work_item_api_call(api, work_item_id)
+link = WorkItemRelation(
+    rel="ArtifactLink",
+    url=artifact_url,
+    attributes={"comment": "PR that fixes this"},
+)
 patch_work_item(
     wi_api,
-    relations=[
-        WorkItemRelation(
-            rel="ArtifactLink",
-            url=artifact_url,
-            attributes={"comment": "PR that fixes this"},
+    [
+        JsonPatchAdd(
+            path="/relations/-",
+            value=link.model_dump(mode="json", exclude_defaults=True),
         )
     ],
 )
@@ -1474,7 +1514,7 @@ pr = post_pull_request(
         title="Add telemetry to the data pipeline",
         source_ref_name="refs/heads/feature/telemetry",
         target_ref_name="refs/heads/main",
-        description="Implements #123 — adds structured logging throughout.",
+        description="Implements #123 - adds structured logging throughout.",
     ),
 )
 print(f"PR #{pr.pull_request_id}: {pr.url}")
@@ -1704,12 +1744,18 @@ items = list_repository_items(
 ### Reading file content
 
 ```python
-from pyado.raw import get_repository_api_call, get_repository_item_bytes
+from pyado.raw import (
+    VersionDescriptorType,
+    get_repository_api_call,
+    get_repository_item_bytes,
+)
 
 repo_api = get_repository_api_call(api, repo_id)
 
 # File at a specific commit SHA or branch
-content = get_repository_item_bytes(repo_api, path="/src/config.json", version="abc123")
+content = get_repository_item_bytes(
+    repo_api, "/src/config.json", "abc123", VersionDescriptorType.COMMIT
+)
 
 # Returns bytes; decode as needed
 print(content.decode())
@@ -1759,7 +1805,7 @@ print(commit.commit_id, commit.comment, commit.author.name)
 
 ### Last commit touching a file
 
-Useful for cache invalidation or audit trails — find the most recent commit
+Useful for cache invalidation or audit trails - find the most recent commit
 that modified a specific file via `get_repository_commits`:
 
 ```python
@@ -1779,14 +1825,14 @@ sha = commits[0].commit_id if commits else None
 ### Refs (branches and tags)
 
 ```python
-from pyado.raw import iter_refs
+from pyado.raw import GitRefFilter, iter_refs
 
 # All refs
 for ref in iter_refs(repo_api):
     print(ref.name, ref.object_id)
 
 # Only branches matching a prefix
-for ref in iter_refs(repo_api, name_filter="heads/release/"):
+for ref in iter_refs(repo_api, GitRefFilter(name_filter="heads/release/")):
     print(ref.name)
 ```
 
@@ -1810,7 +1856,7 @@ token = make_git_acl_token(project_id)
 # Token scoped to one repository
 token = make_git_acl_token(project_id, repo_id)
 
-# Read the ACL (requires an org-level ApiCall — no project segment, no /_apis suffix)
+# Read the ACL (requires an org-level ApiCall - no project segment, no /_apis suffix)
 acl = get_git_acl(org_base_api_call, project_id)
 acl = get_git_acl(org_base_api_call, project_id, repo_id)
 ```
@@ -1818,7 +1864,7 @@ acl = get_git_acl(org_base_api_call, project_id, repo_id)
 ### Branch management
 
 ```python
-from pyado.raw import iter_refs, post_repository_refs, GitRefUpdate
+from pyado.raw import GitRefFilter, GitRefUpdate, iter_refs, post_repository_refs
 
 # Create a new branch from an existing commit
 post_repository_refs(
@@ -1834,7 +1880,8 @@ post_repository_refs(
 
 # Delete a branch (requires the current HEAD SHA for optimistic concurrency)
 current_sha = next(
-    ref.object_id for ref in iter_refs(repo_api, name_filter="heads/feature/old-branch")
+    ref.object_id
+    for ref in iter_refs(repo_api, GitRefFilter(name_filter="heads/feature/old-branch"))
 )
 post_repository_refs(
     repo_api,
@@ -1853,7 +1900,7 @@ post_repository_refs(
 ## Git push
 
 pyado lets you push file changes to ADO repositories programmatically in a
-single API call — no local git required. This is useful for automation that
+single API call - no local git required. This is useful for automation that
 generates or modifies files directly in ADO (config updates, generated code,
 release notes, …).
 
@@ -1880,21 +1927,21 @@ current HEAD SHA because ADO uses *optimistic concurrency* for all ref
 mutations: you tell ADO what SHA you expect the branch to be at right now, and
 ADO rejects the push if the branch has moved since you read that SHA.  This
 means two concurrent pushes to the same branch cannot silently overwrite each
-other — one will succeed and the other will receive a conflict error and must
+other - one will succeed and the other will receive a conflict error and must
 re-read the new HEAD before retrying.
 
 ```python
-from pyado.raw import iter_refs, make_ref_update
+from pyado.raw import GitRefFilter, iter_refs, make_ref_update
 
 current_sha = next(
-    ref.object_id for ref in iter_refs(repo_api, name_filter="heads/main")
+    ref.object_id for ref in iter_refs(repo_api, GitRefFilter(name_filter="heads/main"))
 )
 ref_update = make_ref_update("main", current_sha)
 ```
 
 When pushing to a branch that does not yet exist, use `ZERO_SHA` as the
 old commit.  `ZERO_SHA` (`"000...0"`) is git's conventional null SHA meaning
-"this ref does not exist yet" — ADO creates the branch only if it is absent,
+"this ref does not exist yet" - ADO creates the branch only if it is absent,
 and rejects the push if it already exists:
 
 ```python
@@ -1910,6 +1957,7 @@ The raw `post_push` function accepts a `GitPushRequest` model directly:
 ```python
 from pyado.raw import (
     get_repository_api_call,
+    GitRefFilter,
     iter_refs,
     make_ref_update,
     post_push,
@@ -1922,7 +1970,7 @@ from pyado.raw import (
 
 repo_api = get_repository_api_call(api, repo_id)
 current_sha = next(
-    ref.object_id for ref in iter_refs(repo_api, name_filter="heads/main")
+    ref.object_id for ref in iter_refs(repo_api, GitRefFilter(name_filter="heads/main"))
 )
 
 result = post_push(
@@ -1986,14 +2034,15 @@ for record in iter_timeline_records(build_api):
 ### Listing builds
 
 ```python
-from pyado.raw import iter_builds
+from pyado.raw import BuildSearchCriteria, BuildStatus, iter_builds
 
 # Builds for a specific pipeline definition
-for build in iter_builds(api, definition_id=42):
+for build in iter_builds(api, search_criteria=BuildSearchCriteria(definition_id=42)):
     print(build.id, build.build_number, build.result)
 
 # Filter to in-progress builds
-for build in iter_builds(api, definition_id=42, status_filter="inProgress"):
+criteria = BuildSearchCriteria(definition_id=42, status_filter=BuildStatus.IN_PROGRESS)
+for build in iter_builds(api, search_criteria=criteria):
     print(build.id)
 ```
 
@@ -2010,7 +2059,7 @@ queued = post_build(
         parameters='{"env": "staging", "dry_run": "false"}',
     ),
 )
-print(f"Build {queued.id} queued — {queued.build_number}")
+print(f"Build {queued.id} queued - {queued.build_number}")
 ```
 
 ### Build artifacts
@@ -2131,8 +2180,8 @@ for defn in iter_pipeline_definitions(api, name_filter="deploy"):
 
 ## Pipeline task callbacks
 
-When an agent job runs a script that needs to communicate back to ADO — for
-example to write to the task log, send feed messages, or signal completion —
+When an agent job runs a script that needs to communicate back to ADO - for
+example to write to the task log, send feed messages, or signal completion -
 pyado provides the full set of distributed task plane APIs.
 
 You construct the API calls from the plan, timeline, and job IDs that ADO injects
@@ -2656,7 +2705,7 @@ run = post_pipeline_run(
         template_parameters={"env": "staging", "run_smoke_tests": "true"},
     ),
 )
-print(f"Run {run.id} started — state: {run.state}")
+print(f"Run {run.id} started - state: {run.state}")
 ```
 
 ---
@@ -2683,7 +2732,7 @@ for project in iter_projects(org_api):
 ## Variable groups
 
 Variable groups store key/value pairs (including secrets) shared across
-pipelines. pyado lets you read and update them programmatically — useful
+pipelines. pyado lets you read and update them programmatically - useful
 for automating secret rotation or configuration changes.
 
 ```python
@@ -2731,7 +2780,7 @@ put_variable_group(
 ```
 
 > **Note:** Writing a secret variable (`is_secret=True`) sets it in ADO. Reading
-> it back will always return `value=None` — ADO never returns secret values
+> it back will always return `value=None` - ADO never returns secret values
 > through the API.
 
 ---
@@ -2781,14 +2830,14 @@ The same models support round-trip parsing from an existing policy via
 
 Scopes are passed explicitly as a `scope` list:
 
-- `PolicyScope` — branch-level scope (`repository_id` + `ref_name` +
+- `PolicyScope` - branch-level scope (`repository_id` + `ref_name` +
   `match_kind`).  Build with `PolicyScope(...)` or the helpers
   `PolicyScope.for_default_branch(repo_id)` and
   `PolicyScope.for_prefix(repo_id, "refs/heads/release")`.
-- `RepoPolicyScope` — repository-level scope (`repository_id` only).
+- `RepoPolicyScope` - repository-level scope (`repository_id` only).
   Pass `repository_id=None` to target every repository in the project.
 
-**Branch-scoped models** — target a specific branch (or prefix):
+**Branch-scoped models** - target a specific branch (or prefix):
 
 | Class | Policy name |
 | --- | --- |
@@ -2800,7 +2849,7 @@ Scopes are passed explicitly as a `scope` list:
 | `RequiredReviewersPolicy` | Required reviewers |
 | `StatusPolicy` | Status (external status check) |
 
-**Repository-scoped models** — target an entire repository:
+**Repository-scoped models** - target an entire repository:
 
 | Class | Policy name |
 | --- | --- |
@@ -2814,7 +2863,7 @@ Scopes are passed explicitly as a `scope` list:
 
 All models accept `is_enabled: bool = True` and `is_blocking: bool = True`.
 
-#### Example — create a minimum-reviewers policy
+#### Example - create a minimum-reviewers policy
 
 ```python
 import pyado
@@ -2837,7 +2886,7 @@ new_config = proj.settings.create_policy_configuration(policy.to_request())
 print(new_config.id)
 ```
 
-#### Example — require squash merge on all release branches
+#### Example - require squash merge on all release branches
 
 ```python
 import pyado
@@ -2852,7 +2901,7 @@ policy = pyado.MergeStrategyPolicy(scope=[scope], allow_squash=True)
 proj.settings.create_policy_configuration(policy.to_request())
 ```
 
-#### Example — project-wide file size limit
+#### Example - project-wide file size limit
 
 ```python
 import pyado
@@ -2866,7 +2915,7 @@ policy = pyado.FileSizeRestrictionPolicy(
 proj.settings.create_policy_configuration(policy.to_request())
 ```
 
-#### Example — read back an existing policy
+#### Example - read back an existing policy
 
 ```python
 import pyado
@@ -3301,7 +3350,7 @@ delete_notification_subscription(org_api, new_sub.id)
 ```
 
 > **Note:** Notification subscriptions are org-scoped. Pass an org-level
-> `ApiCall` (`https://dev.azure.com/{org}/_apis`) — not a project-level one.
+> `ApiCall` (`https://dev.azure.com/{org}/_apis`) - not a project-level one.
 
 ---
 
@@ -3470,7 +3519,7 @@ ADO's security model is built on *security namespaces* (e.g. "Git Repositories",
 holds access control lists (ACLs) keyed by a *security token* string.
 
 > **Scope:** These functions require an **org-root** `ApiCall`
-> (`https://dev.azure.com/{org}`) — not a project-level or `/_apis`-suffixed one.
+> (`https://dev.azure.com/{org}`) - not a project-level or `/_apis`-suffixed one.
 
 ```python
 from pyado.raw.core.security import (
@@ -3497,7 +3546,7 @@ aces = get_namespace_acl(org_root_api, namespace_id, token)
 for ace in aces:
     print(ace.descriptor, ace.allow, ace.deny)
 
-# Write (replace) the ACL — merge=False overwrites the whole token
+# Write (replace) the ACL - merge=False overwrites the whole token
 post_namespace_acl(
     org_root_api,
     namespace_id,
@@ -3578,27 +3627,27 @@ session = get_session(pat="<your-pat>")
 vssps_api = get_vssps_api_call(session, org_name="myorg")
 
 # List all members of a group
-members = list_graph_memberships(vssps_api, group_descriptor="vssgp.Uy0x...")
+members = list_graph_memberships(vssps_api, "vssgp.Uy0x...")
 for descriptor in members:
     print(descriptor)
 
 # Add a member to a group
 put_graph_membership(
-    vssps_api, member_descriptor="aad.abc123", group_descriptor="vssgp.Uy0x..."
+    vssps_api, subject_descriptor="aad.abc123", container_descriptor="vssgp.Uy0x..."
 )
 
 # Remove a member from a group
 delete_graph_membership(
-    vssps_api, member_descriptor="aad.abc123", group_descriptor="vssgp.Uy0x..."
+    vssps_api, subject_descriptor="aad.abc123", container_descriptor="vssgp.Uy0x..."
 )
 ```
 
-> `group_descriptor` is the subject descriptor of the target group (starts with
+> `container_descriptor` is the subject descriptor of the target group (starts with
 > `vssgp.`).  Member descriptors for AAD users start with `aad.`.
 
 ---
 
-## Classification nodes (areas and iterations) — raw API
+## Classification nodes (areas and iterations) - raw API
 
 The raw `pyado.raw.boards.work_item` module exposes direct CRUD for
 classification nodes (the tree nodes that back area paths and iteration paths).
@@ -3647,13 +3696,13 @@ node = patch_classification_node(
     node_type=ITERATIONS,
 )
 
-# Delete (root nodes cannot be deleted — ADO rejects the request)
+# Delete (root nodes cannot be deleted - ADO rejects the request)
 delete_classification_node(project_api, "Release 2025/Sprint 43", node_type=ITERATIONS)
 ```
 
 ---
 
-## Board configuration — raw API
+## Board configuration - raw API
 
 Board columns, swimlanes, and card settings are managed through
 `pyado.raw.boards.board`. All functions require a **team-scoped** `ApiCall`
@@ -3702,7 +3751,7 @@ put_card_settings(team_api, board_id, settings)
 
 ---
 
-## Team settings — raw API
+## Team settings - raw API
 
 Team work settings (backlog iteration, bugs behaviour, working days, backlog
 visibility, iteration subscriptions, area assignments) are managed through
@@ -3724,7 +3773,7 @@ from pyado.raw.boards.team_settings import (
 settings = get_team_settings(team_api)
 print(settings["bugsBehavior"], settings["workingDays"])
 
-# Update settings (partial patch — only include keys you want to change)
+# Update settings (partial patch - only include keys you want to change)
 patch_team_settings(
     team_api,
     {
@@ -3767,7 +3816,7 @@ delete_team_iteration(team_api, iteration_id=UUID("<classification-node-guid>"))
 
 ---
 
-## Policy configuration — raw API
+## Policy configuration - raw API
 
 The typed policy model helpers (see [Branch and repository policies](#branch-and-repository-policies))
 are the recommended way to create policies. The raw functions below are useful
@@ -3788,7 +3837,7 @@ from pyado.raw.repos.policy import (
 )
 
 # Derive a policy-scoped ApiCall (appends …/policy/configurations/{id})
-policy_api = get_policy_configuration_api_call(project_api, policy_id=42)
+policy_api = get_policy_configuration_api_call(project_api, 42)
 
 # Read a single policy configuration
 info = get_policy_configuration(policy_api)

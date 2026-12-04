@@ -89,10 +89,6 @@ show_error_context = true
 strict = true
 warn_unreachable = true
 
-[[tool.mypy.overrides]]
-ignore_errors = true
-module = ["pyado.oop.smoke_test.*"]
-
 [tool.pytest.ini_options]
 addopts = "--cov=pyado --cov=tests --cov-report=term-missing"
 testpaths = ["tests"]
@@ -132,9 +128,3 @@ select = [
 
 [tool.ruff.lint.pydocstyle]
 convention = "google"
-
-[tool.ty.src]
-exclude = ["src/pyado/oop/smoke_test"]
-
-[tool.uv.build-backend]
-exclude = ["src/pyado/oop/smoke_test"]

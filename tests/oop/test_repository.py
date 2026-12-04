@@ -712,6 +712,30 @@ class TestRepositoryBranchHead:
             mock_iter.return_value = iter([])
             assert _make_repo().check_branch_exists("no-such") is False
 
+    def test_prefix_match_is_not_a_hit(self) -> None:
+        """``feature`` must not match ``feature-x`` (the server filter is a prefix)."""
+        longer = GitRef.model_validate(
+            {"name": "refs/heads/feature-x", "objectId": "abc123"}
+        )
+        repo = _make_repo()
+        with patch("pyado.oop.repos.repository.raw.iter_refs") as mock_iter:
+            mock_iter.side_effect = lambda *_: iter([longer])
+            assert repo.check_branch_exists("feature") is False
+            with pytest.raises(AzureDevOpsNotFoundError):
+                repo.get_branch_head("feature")
+
+    def test_exact_match_wins_among_prefix_hits(self) -> None:
+        """The exact branch is chosen even if a longer name is listed first."""
+        longer = GitRef.model_validate(
+            {"name": "refs/heads/feature-x", "objectId": "bad"}
+        )
+        exact = GitRef.model_validate(
+            {"name": "refs/heads/feature", "objectId": "good"}
+        )
+        with patch("pyado.oop.repos.repository.raw.iter_refs") as mock_iter:
+            mock_iter.return_value = iter([longer, exact])
+            assert _make_repo().get_branch_head("feature") == "good"
+
     def test_check_branch_exists_strips_full_ref_prefix(self) -> None:
         with patch("pyado.oop.repos.repository.raw.iter_refs") as mock_iter:
             mock_iter.return_value = iter([])

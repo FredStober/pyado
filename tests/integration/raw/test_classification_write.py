@@ -17,8 +17,8 @@ def test_classification_write(
     """Create, patch, and delete classification nodes for iterations and areas."""
     console.print("\n=== CLASSIFICATION NODES (write) ===")
 
-    iter_name = f"smoke-iter-{rng.randint(10000, 99999)}"
-    area_name = f"smoke-area-{rng.randint(10000, 99999)}"
+    iter_name = f"pyado-it-iter-{rng.randint(10000, 99999)}"
+    area_name = f"pyado-it-area-{rng.randint(10000, 99999)}"
 
     # Pre-cleanup: delete any leftover nodes from previous runs (e.g. if a prior
     # session created but never deleted them).  Ignore errors — the nodes may not

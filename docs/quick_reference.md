@@ -81,53 +81,165 @@ Obtained via `Organization.get_project` / `Organization.iter_projects`.
 
 | Property | Type | Description |
 |---|---|---|
-| `.name` | `str` | Project name — always known, no API call |
+| `.name` | `str` | Project name - always known, no API call |
 | `.id` | `ProjectId` | Project UUID (lazy-fetched if not supplied) |
 | `.info` | `ProjectInfo` | Full project data (lazy-fetched) |
 | `.api_call` | `ApiCall` | Project-level API call |
-| `.org` | `Organization` | Parent org — zero-cost |
+| `.org` | `Organization` | Parent org - zero-cost |
 
-**Methods**:
+**Methods** on `Project` itself:
 
-| Method | Signature | Description |
+| Method | Returns | Description |
 |---|---|---|
-| `.refresh()` | `-> None` | Discard cached info and child-scope caches |
-| `.iter_repositories()` | `-> Iterator[Repository]` | All repos in the project |
-| `.get_repository(name_or_id)` | `(str) -> Repository` | Repo by name or UUID string |
-| `.iter_active_prs(*, expand)` | `-> Iterator[PullRequest]` | All active PRs across all repos |
-| `.iter_pull_requests(status, *, criteria, expand)` | `-> Iterator[PullRequest]` | PRs with optional criteria/expand |
-| `.get_pull_request(pr_id, repo_id)` | `(int, UUID\|None) -> PullRequest` | PR by ID, optionally scoped to repo |
-| `.get_work_item(work_item_id)` | `(int) -> WorkItem` | Single work item with RELATIONS expand |
-| `.iter_work_items(query)` | `(str) -> Iterator[WorkItem]` | Work items from a WIQL query |
-| `.create_work_item(ticket_type, fields, relations, *, multiline_fields_format)` | `-> WorkItem` | Create new work item |
-| `.get_work_items(ids, *, expand)` | `(list[int]) -> list[WorkItem]` | Batch-fetch multiple work items |
-| `.get_build(build_id)` | `(int) -> Build` | Single build by ID |
-| `.iter_builds(*, definition_id, status_filter, branch_name, top)` | `-> Iterator[Build]` | Builds with optional filters |
-| `.start_build(definition_id, *, source_branch, source_version, parameters)` | `-> Build` | Queue a new build |
-| `.iter_pipeline_definitions()` | `-> Iterator[PipelineDefinitionInfo]` | Classic build pipeline definitions |
-| `.iter_pipelines()` | `-> Iterator[Pipeline]` | Pipelines v2 definitions |
-| `.create_pipeline(name, *, repository, yaml_path, branch, folder=None, queue=None, report_build_status=False)` | `-> Pipeline` | Create a YAML pipeline definition |
-| `.get_pipeline(pipeline_id)` | `(int) -> Pipeline` | Single Pipeline v2 definition |
-| `.get_pipeline_by_name(name)` | `(str) -> Pipeline` | Pipeline v2 definition by name (case-sensitive) |
-| `.iter_pending_approvals()` | `-> Iterator[PipelineApproval]` | Pending environment approvals |
-| `.approve_pipeline(approval_id, *, comment)` | `(str) -> None` | Approve a pending gate |
-| `.reject_pipeline(approval_id, *, comment)` | `(str) -> None` | Reject a pending gate |
-| `.iter_variable_groups()` | `-> Iterator[VariableGroup]` | All variable groups |
-| `.get_variable_group(name)` | `(str) -> VariableGroup` | Variable group by name |
-| `.get_variable_group_by_id(group_id)` | `(int) -> VariableGroup` | Variable group by numeric ID |
-| `.create_variable_group(name, variables, *, description, var_group_type)` | `-> VariableGroup` | Create a new variable group |
-| `.get_query_tree(*, depth, expand)` | `-> list[WorkItemQuery]` | Root-level WIT query folders |
-| `.get_query_folder(folder_id, *, depth, expand)` | `(str) -> WorkItemQuery` | Specific WIT query folder by UUID |
-| `.get_iteration_node(path, *, depth)` | `(str\|None) -> Iteration` | Iteration classification tree node |
-| `.create_iteration(name, parent_path, *, start_date, finish_date)` | `-> str` | Create iteration node; returns GUID |
-| `.iter_sprint_iterations(team_name, *, timeframe_filter)` | `-> Iterator[SprintIterationInfo]` | Sprint iterations for a team |
-| `.add_team_iteration(team_name, iteration_id)` | `-> None` | Assign iteration to a team |
-| `.list_team_field_values(team_name)` | `(str) -> list[TeamFieldValue]` | Team area-path configuration |
-| `.get_team_field_settings(team_name)` | `(str) -> TeamFieldSettings` | Area paths plus the default path |
-| `.get_area_node(path, *, depth)` | `(str\|None) -> Area` | Area classification tree node |
-| `.create_area(name, parent_path)` | `-> str` | Create area node; returns GUID |
-| `.iter_teams()` | `-> Iterator[Team]` | All teams in the project |
-| `.get_team(name_or_id)` | `(str) -> Team` | Team by name or UUID |
+| `.get_dashboard(dashboard_id: UUID, team: Team \| None = None)` | `-> Dashboard` | Return a specific dashboard by ID. |
+| `.get_default_team()` | `-> Team` | Return the default team for this project. |
+| `.get_process_info()` | `-> ProcessDetail` | Return process detail for this project's work process template. |
+| `.iter_dashboards(team: Team \| None = None)` | `-> Iterator[Dashboard]` | Iterate over all dashboards in this project. |
+| `.iter_teams()` | `-> Iterator[Team]` | Iterate over all teams in this project. |
+| `.iter_wikis()` | `-> Iterator[Wiki]` | Iterate over all wikis in this project. |
+| `.list_dashboards(team: Team \| None = None)` | `-> list[Dashboard]` | Return dashboards in this project as a list. |
+| `.list_teams()` | `-> list[Team]` | Return all teams in this project as a list. |
+| `.list_wikis()` | `-> list[Wiki]` | Return all wikis in this project as a list. |
+| `.refresh()` | `-> None` | Discard cached project info and stale child-scope cache entries. |
+
+Everything else lives on four section objects, which are properties of `Project`:
+
+#### `Project.repos` (`ProjectRepos`)
+
+| Method | Returns | Description |
+|---|---|---|
+| `.get_pull_request(pr_id: int, repo_id: UUID \| None = None)` | `-> PullRequest` | Return a PR wrapper by ID. |
+| `.get_repository(name: str)` | `-> Repository` | Return a wrapper for a repository by name. |
+| `.get_repository_by_id(repo_id: UUID)` | `-> Repository` | Return a wrapper for a repository by UUID. |
+| `.iter_active_prs(*, expand: str \| None = None)` | `-> Iterator[PullRequest]` | Iterate over all active pull requests in the project. |
+| `.iter_branches(repo_name: str)` | `-> Iterator[Branch]` | Iterate over branches in a named repository. |
+| `.iter_git_tags(repo_name: str)` | `-> Iterator[Tag]` | Iterate over git tags in a named repository. |
+| `.iter_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None)` | `-> Iterator[PullRequest]` | Iterate over pull requests across all repositories in the project. |
+| `.iter_repositories()` | `-> Iterator[Repository]` | Iterate over all repositories in the project. |
+| `.list_active_prs(*, expand: str \| None = None)` | `-> list[PullRequest]` | Return all active pull requests in the project as a list. |
+| `.list_branches(repo_name: str)` | `-> list[Branch]` | Return all branches in a named repository as a list. |
+| `.list_git_tags(repo_name: str)` | `-> list[Tag]` | Return all git tags in a named repository as a list. |
+| `.list_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None)` | `-> list[PullRequest]` | Return all pull requests in the project as a list. |
+| `.list_repositories()` | `-> list[Repository]` | Return all repositories in the project as a list. |
+
+#### `Project.boards` (`ProjectBoards`)
+
+| Method | Returns | Description |
+|---|---|---|
+| `.add_team_iteration(team_name: str, iteration_id: UUID)` | `-> None` | Assign an existing iteration node to a team. |
+| `.add_test_cases(plan_id: int, suite_id: int, requests: list[TestCaseAddRequest])` | `-> list[TestCaseInfo]` | Add existing Test Case work items to a static suite. |
+| `.create_area(name: str, parent_path: str \| None = None)` | `-> Area` | Create a new area node under a parent path. |
+| `.create_iteration(name: str, parent_path: str \| None = None, *, start_date: date \| None = None, finish_date: date \| None = None)` | `-> Iteration` | Create a new iteration node under a parent path. |
+| `.create_test_plan(request: TestPlanCreateRequest)` | `-> TestPlanInfo` | Create a test plan (needs the Test Plans access level). |
+| `.create_test_suite(plan_id: int, request: TestSuiteCreateRequest)` | `-> TestSuiteInfo` | Create a test suite in a plan. |
+| `.create_work_item(ticket_type: str, fields: dict[str, Any], relations: list[WorkItemRelation] \| None = None, *, multiline_fields_format: dict[str, TextFormat] \| None = None)` | `-> WorkItem` | Create a new work item in the project. |
+| `.delete_test_plan(plan_id: int)` | `-> None` | Delete a test plan together with its suites. |
+| `.delete_test_suite(plan_id: int, suite_id: int)` | `-> None` | Delete a test suite. |
+| `.get_area_node(path: str \| None = None, *, depth: int = 1)` | `-> Area` | Return the area classification node tree for the project. |
+| `.get_iteration_node(path: str \| None = None, *, depth: int = 1)` | `-> Iteration` | Return the iteration classification node tree for the project. |
+| `.get_query_folder(folder_id: str, *, depth: int = 1, expand: WorkItemQueryExpand = <WorkItemQueryExpand.ALL: 'all'>)` | `-> WorkItemQuery` | Return a specific query folder by ID. |
+| `.get_query_tree(*, depth: int = 2, expand: WorkItemQueryExpand = <WorkItemQueryExpand.ALL: 'all'>)` | `-> list[WorkItemQuery]` | Return the root-level query folders for the project. |
+| `.get_team(name: str)` | `-> Team` | Return a specific team by name. |
+| `.get_team_by_id(team_id: str)` | `-> Team` | Return a specific team by ID. |
+| `.get_team_field_settings(team_name: str)` | `-> TeamFieldSettings` | Return the default area path and assigned area paths for a team. |
+| `.get_test_plan(plan_id: int)` | `-> TestPlanInfo` | Return one test plan. |
+| `.get_work_item(work_item_id: int)` | `-> WorkItem` | Return a wrapper for a specific work item. |
+| `.get_work_item_type(name: str)` | `-> WorkItemType` | Return a specific work item type by display name. |
+| `.iter_team_sprint_iterations(team_name: str, *, timeframe_filter: SprintIterationTimeframe \| None = None)` | `-> Iterator[SprintIterationInfo]` | Iterate over sprint iterations for a team. |
+| `.iter_teams()` | `-> Iterator[Team]` | Iterate over all teams in this project. |
+| `.iter_test_cases(plan_id: int, suite_id: int)` | `-> Iterator[TestCaseInfo]` | Iterate over the test cases of a suite. |
+| `.iter_test_plans(*, owner: str \| None = None, active_only: bool = False)` | `-> Iterator[TestPlanInfo]` | Iterate over the test plans of the project. |
+| `.iter_test_suites(plan_id: int, *, as_tree: bool = False)` | `-> Iterator[TestSuiteInfo]` | Iterate over the test suites of a plan. |
+| `.iter_work_item_type_categories()` | `-> Iterator[WorkItemTypeCategoryInfo]` | Iterate over work item type category definitions in this project. |
+| `.iter_work_item_types()` | `-> Iterator[WorkItemType]` | Iterate over all work item type definitions in this project. |
+| `.iter_work_items(query: str)` | `-> Iterator[WorkItem]` | Iterate over work items matching a WIQL query. |
+| `.iter_work_items_by_ids(ids: list[int], *, expand: WorkItemExpand \| None = <WorkItemExpand.RELATIONS: 'relations'>)` | `-> Iterator[WorkItem]` | Iterate over multiple work items by ID using a single API call. |
+| `.iter_work_items_by_query_id(query_id: str)` | `-> Iterator[WorkItem]` | Iterate over the work items returned by a saved query. |
+| `.list_team_field_values(team_name: str)` | `-> list[TeamFieldValue]` | Return the area-path field configuration for a team. |
+| `.list_team_sprint_iterations(team_name: str, *, timeframe_filter: SprintIterationTimeframe \| None = None)` | `-> list[SprintIterationInfo]` | Return sprint iterations for a team as a list. |
+| `.list_teams()` | `-> list[Team]` | Return all teams in the project as a list. |
+| `.list_test_cases(plan_id: int, suite_id: int)` | `-> list[TestCaseInfo]` | Return the test cases of a suite as a list. |
+| `.list_test_plans(*, owner: str \| None = None, active_only: bool = False)` | `-> list[TestPlanInfo]` | Return the test plans of the project as a list. |
+| `.list_test_suites(plan_id: int, *, as_tree: bool = False)` | `-> list[TestSuiteInfo]` | Return the test suites of a plan as a list. |
+| `.list_work_item_type_categories()` | `-> list[WorkItemTypeCategoryInfo]` | Return all work item type category definitions as a list. |
+| `.list_work_item_types()` | `-> list[WorkItemType]` | Return all work item type definitions in this project as a list. |
+| `.list_work_items(query: str)` | `-> list[WorkItem]` | Return all work items matching a WIQL query as a list. |
+| `.list_work_items_by_ids(ids: list[int], *, expand: WorkItemExpand \| None = <WorkItemExpand.RELATIONS: 'relations'>)` | `-> list[WorkItem]` | Fetch multiple work items by ID in a single API call. |
+| `.list_work_items_by_query_id(query_id: str)` | `-> list[WorkItem]` | Return the work items returned by a saved query as a list. |
+| `.send_mail(subject: str, note: str, recipients: list[UUID], *, work_item_ids: list[int] \| None = None, wiql: str \| None = None, fields: list[str] \| None = None, cc: list[UUID] \| None = None)` | `-> None` | Mail a list of work items through the ADO work item mail service. |
+
+#### `Project.pipelines` (`ProjectPipelines`)
+
+| Method | Returns | Description |
+|---|---|---|
+| `.approve(approval_id: str, *, comment: str = '')` | `-> None` | Approve a pending pipeline environment approval. |
+| `.create_environment(name: str, *, description: str \| None = None)` | `-> Environment` | Create a pipeline environment. |
+| `.create_pipeline(name: str, *, repository: 'Repository', yaml_path: str, branch: str, folder: str \| None = None, queue: AgentQueue \| None = None, report_build_status: bool = False)` | `-> Pipeline` | Create a YAML pipeline definition. |
+| `.create_release(request: ReleaseStartRequest)` | `-> ReleaseInfo` | Create a release from a release definition. |
+| `.create_service_endpoint(request: ServiceEndpointCreateRequest)` | `-> ServiceEndpoint` | Create a new service connection in the project. |
+| `.create_task_group(request: TaskGroupCreateRequest)` | `-> TaskGroup` | Create a new task group in the project. |
+| `.create_variable_group(name: str, variables: dict[str, VariableInfo], *, description: str \| None = None, var_group_type: str = 'Vsts', provider_data: Any = None)` | `-> VariableGroup` | Create a new variable group in the project. |
+| `.delete_release(release_id: int)` | `-> None` | Delete a release (fails while a stage is pending or in progress). |
+| `.delete_release_definition(definition_id: int)` | `-> None` | Delete a release definition (delete its releases first). |
+| `.get_agent_queue(name: str)` | `-> AgentQueue` | Return an agent queue by name. |
+| `.get_agent_queue_by_id(queue_id: int)` | `-> AgentQueue` | Return an agent queue by numeric ID. |
+| `.get_build(build_id: int)` | `-> Build` | Return a build by numeric ID. |
+| `.get_build_details(build_id: int, *, expand: BuildExpand \| None = None)` | `-> 'BuildDetails'` | Return raw BuildDetails for a build ID. |
+| `.get_build_with_expand(build_id: int, expand: BuildExpand)` | `-> Build` | Return a build with a specific expand mode. |
+| `.get_environment(name: str)` | `-> Environment` | Return a pipeline environment by name. |
+| `.get_environment_by_id(environment_id: int)` | `-> Environment` | Return a pipeline environment by numeric ID. |
+| `.get_latest_build(pipeline_id: int, *, branch_name: str \| None = None)` | `-> Build \| None` | Return the most recent build for a pipeline, or ``None``. |
+| `.get_pipeline(name: str)` | `-> Pipeline` | Return a pipeline by name. |
+| `.get_pipeline_by_id(pipeline_id: int)` | `-> Pipeline` | Return a pipeline by numeric ID. |
+| `.get_release(release_id: int, *, expand: ReleaseExpands \| None = None)` | `-> ReleaseInfo` | Return one classic release. |
+| `.get_run(pipeline_id: int, run_id: int)` | `-> PipelineRun` | Return a specific pipeline run by ID. |
+| `.get_service_endpoint(name: str)` | `-> ServiceEndpoint` | Return a service connection by name. |
+| `.get_service_endpoint_by_id(endpoint_id: UUID)` | `-> ServiceEndpoint` | Return a service connection by UUID. |
+| `.get_task_group(name: str)` | `-> TaskGroup` | Return a task group by name. |
+| `.get_task_group_by_id(task_group_id: UUID)` | `-> TaskGroup` | Return a task group by UUID. |
+| `.get_variable_group(name: str)` | `-> 'VariableGroup'` | Return a variable group by name. |
+| `.get_variable_group_by_id(variable_group_id: int)` | `-> 'VariableGroup'` | Return a variable group by numeric ID. |
+| `.iter_agent_queues()` | `-> Iterator[AgentQueue]` | Iterate over all agent queues in the project. |
+| `.iter_approvals(state: PipelineApprovalStatus \| None = None)` | `-> Iterator[PipelineApproval]` | Iterate over pipeline environment approvals in the project. |
+| `.iter_builds(*, definition_id: int \| None = None, status_filter: BuildStatus \| None = None, branch_name: str \| None = None, top: int \| None = None)` | `-> Iterator[Build]` | Iterate over builds in the project. |
+| `.iter_environments()` | `-> Iterator[Environment]` | Iterate over all pipeline environments in the project. |
+| `.iter_pipeline_definitions(*, name_filter: str \| None = None)` | `-> Iterator[PipelineDefinitionInfo]` | Iterate over pipeline definitions (Build API) in the project. |
+| `.iter_pipelines()` | `-> Iterator[Pipeline]` | Iterate over all pipeline definitions in the project. |
+| `.iter_release_definitions(*, search_text: str \| None = None, top: int \| None = None, expand: ReleaseDefinitionExpands \| None = None, query_order: ReleaseDefinitionQueryOrder \| None = None, path: str \| None = None, exact_name_match: bool = False)` | `-> Iterator[ReleaseDefinitionInfo]` | Iterate over classic release definitions. |
+| `.iter_releases(*, definition_id: int \| None = None, status: ReleaseStatus \| None = None, top: int \| None = None, expand: ReleaseExpands \| None = None, created_by: str \| None = None, min_created_time: datetime \| None = None, max_created_time: datetime \| None = None, query_order: ReleaseQueryOrder \| None = None, search_text: str \| None = None, source_branch: str \| None = None)` | `-> Iterator[ReleaseInfo]` | Iterate over classic releases, newest first by default. |
+| `.iter_runs(pipeline_id: int, *, top: int \| None = None)` | `-> Iterator[PipelineRun]` | Iterate over all runs of a specific pipeline. |
+| `.iter_service_endpoints()` | `-> Iterator[ServiceEndpoint]` | Iterate over all service connections in the project. |
+| `.iter_task_groups()` | `-> 'Iterator[TaskGroup]'` | Iterate over all task groups in the project. |
+| `.iter_variable_groups()` | `-> 'Iterator[VariableGroup]'` | Iterate over all variable groups in the project. |
+| `.list_agent_queues()` | `-> list[AgentQueue]` | Return all agent queues in the project as a list. |
+| `.list_approvals(state: PipelineApprovalStatus \| None = None)` | `-> list[PipelineApproval]` | Return pipeline environment approvals as a list. |
+| `.list_builds(*, definition_id: int \| None = None, status_filter: BuildStatus \| None = None, branch_name: str \| None = None, top: int \| None = None)` | `-> list[Build]` | Return builds in the project as a list. |
+| `.list_environments()` | `-> list[Environment]` | Return all pipeline environments in the project as a list. |
+| `.list_pipeline_definitions(*, name_filter: str \| None = None)` | `-> list[PipelineDefinitionInfo]` | Return pipeline definitions in the project as a list. |
+| `.list_pipelines()` | `-> list[Pipeline]` | Return all pipeline definitions in the project as a list. |
+| `.list_release_definitions(*, search_text: str \| None = None, top: int \| None = None, expand: ReleaseDefinitionExpands \| None = None, query_order: ReleaseDefinitionQueryOrder \| None = None, path: str \| None = None, exact_name_match: bool = False)` | `-> list[ReleaseDefinitionInfo]` | Return classic release definitions as a list. |
+| `.list_releases(*, definition_id: int \| None = None, status: ReleaseStatus \| None = None, top: int \| None = None, expand: ReleaseExpands \| None = None, created_by: str \| None = None, min_created_time: datetime \| None = None, max_created_time: datetime \| None = None, query_order: ReleaseQueryOrder \| None = None, search_text: str \| None = None, source_branch: str \| None = None)` | `-> list[ReleaseInfo]` | Return classic releases as a list. |
+| `.list_runs(pipeline_id: int, *, top: int \| None = None)` | `-> list[PipelineRun]` | Return all runs of a specific pipeline as a list. |
+| `.list_service_endpoints()` | `-> list[ServiceEndpoint]` | Return all service connections in the project as a list. |
+| `.list_task_groups()` | `-> 'list[TaskGroup]'` | Return all task groups in the project as a list. |
+| `.list_variable_groups()` | `-> 'list[VariableGroup]'` | Return all variable groups in the project as a list. |
+| `.reject(approval_id: str, *, comment: str = '')` | `-> None` | Reject a pending pipeline environment approval. |
+| `.start_build(pipeline_id: int, *, source_branch: str \| None = None, source_version: str \| None = None, parameters: dict[str, str] \| None = None)` | `-> Build` | Queue a new build run for a pipeline. |
+| `.update_release_environment(release_id: int, environment_id: int, request: ReleaseEnvironmentUpdate)` | `-> ReleaseEnvironmentInfo` | Update a release environment (e.g. start a deployment). |
+
+#### `Project.settings` (`ProjectSettings`)
+
+| Method | Returns | Description |
+|---|---|---|
+| `.create_policy_configuration(request: PolicyConfigurationRequest)` | `-> PolicyConfiguration` | Create a new branch policy configuration in this project. |
+| `.get_policy_configuration(config_id: int)` | `-> PolicyConfiguration` | Return a specific branch policy configuration by numeric ID. |
+| `.get_policy_type(type_id: UUID)` | `-> PolicyType` | Return a specific policy type by UUID. |
+| `.get_process_info()` | `-> ProcessDetail` | Return the process template for this project. |
+| `.get_project_info()` | `-> ProjectInfo` | Return the raw project information record. |
+| `.iter_policy_configurations()` | `-> Iterator[PolicyConfiguration]` | Iterate over all branch policy configurations in this project. |
+| `.iter_policy_types()` | `-> Iterator[PolicyType]` | Iterate over all available policy types in this project. |
+| `.list_policy_configurations()` | `-> list[PolicyConfiguration]` | Return all branch policy configurations as a list. |
+| `.list_policy_types()` | `-> list[PolicyType]` | Return all available policy types in this project as a list. |
 
 ---
 
@@ -145,8 +257,8 @@ Obtained via `Project.get_repository` / `Project.iter_repositories`.
 | `.web_url` | `ADOUrl` | Web URL in the ADO portal |
 | `.info` | `RepositoryInfo` | Full repository data |
 | `.api_call` | `ApiCall` | Repository-level API call |
-| `.project` | `Project` | Parent project — zero-cost |
-| `.org` | `Organization` | Parent org — zero-cost |
+| `.project` | `Project` | Parent project - zero-cost |
+| `.org` | `Organization` | Parent org - zero-cost |
 
 **Methods**:
 
@@ -158,9 +270,9 @@ Obtained via `Project.get_repository` / `Project.iter_repositories`.
 | `.create_pull_request(title, source_branch, target_branch, *, description, completion_options)` | `-> PullRequest` | Create new PR |
 | `.get_pr_for_commit(sha)` | `(str) -> PullRequest \| None` | First active PR whose source contains *sha* |
 | `.get_pr_for_branch(source_branch)` | `(str) -> PullRequest \| None` | First active PR for a source branch |
-| `.get_file_at_branch(path, branch)` | `(str, str) -> str` | File content at branch tip |
-| `.get_file_at_commit(path, commit)` | `(str, str) -> str` | File content at commit SHA |
-| `.get_file_bytes_at_branch(path, branch)` | `-> bytes \| None` | Raw file bytes at branch tip |
+| `.get_file_by_branch(path, branch)` | `(str, str) -> str` | File content at branch tip |
+| `.get_file_by_commit(path, commit)` | `(str, str) -> str` | File content at commit SHA |
+| `.get_file_bytes_by_branch(path, branch)` | `-> bytes \| None` | Raw file bytes at branch tip |
 | `.get_file_bytes_at_commit(path, commit)` | `-> bytes \| None` | Raw file bytes at commit SHA |
 | `.iter_refs(name_filter, name_contains)` | `-> Iterator[GitRef]` | Git refs with optional filters |
 | `.create_branch(name, from_commit)` | `-> None` | Create new branch at commit SHA |
@@ -171,10 +283,10 @@ Obtained via `Project.get_repository` / `Project.iter_repositories`.
 | `.get_last_commit_touching_file(path, before_commit)` | `-> CommitId` | Most recent commit touching a file |
 | `.iter_commit_diff(base_commit, target_commit)` | `-> Iterator[GitCommitChange]` | File changes between two commits (paginated) |
 | `.get_statistics(branch)` | `(str) -> BranchStatistics` | Ahead/behind counts for a branch |
-| `.get_acl()` | `-> list[AccessControlList]` | Repository access control lists |
+| `.list_acl()` | `-> list[AccessControlList]` | Repository access control lists |
 | `.commit(branch, message, changes)` | `(str, str, list[AddFile\|EditFile\|DeleteFile\|RenameFile]) -> GitPushResult` | Push a single commit |
-| `.delete_file(branch, path, message)` | `-> GitPushResult` | Delete a file in one commit |
-| `.rename_file(branch, old_path, new_path, message)` | `-> GitPushResult` | Rename/move a file in one commit |
+| `.commit_file_delete(branch, path, message)` | `-> GitPushResult` | Delete a file in one commit |
+| `.commit_file_rename(branch, old_path, new_path, message)` | `-> GitPushResult` | Rename/move a file in one commit |
 | `.push_commits(ref_updates, commits)` | `-> GitPushResult` | Low-level multi-commit push |
 | `.make_ref_update(branch)` | `(str) -> GitPushRefUpdate` | Ref-update entry with current HEAD SHA |
 
@@ -199,9 +311,9 @@ Obtained via `Repository.get_pull_request`, `Repository.iter_pull_requests`,
 | `.created_by` | `str \| None` | Display name of the creator |
 | `.info` | `PullRequestListItem \| PullRequestCreated` | Raw PR data |
 | `.api_call` | `ApiCall` | PR-level API call |
-| `.repo` | `Repository` | Parent repo — zero-cost |
-| `.project` | `Project` | Parent project — zero-cost |
-| `.org` | `Organization` | Parent org — zero-cost |
+| `.repo` | `Repository` | Parent repo - zero-cost |
+| `.project` | `Project` | Parent project - zero-cost |
+| `.org` | `Organization` | Parent org - zero-cost |
 
 **Methods**:
 
@@ -216,12 +328,12 @@ Obtained via `Repository.get_pull_request`, `Repository.iter_pull_requests`,
 | `.disable_auto_complete()` | `-> None` | Clear auto-complete |
 | `.link_work_item(work_item, *, comment)` | `-> None` | Link PR to a work item via ArtifactLink |
 | `.set_work_item_refs(work_item_ids)` | `(list[int]) -> None` | Set work items shown on the PR page |
-| `.get_labels()` | `-> list[str]` | Label name strings |
+| `.list_tags()` | `-> list[str]` | Label name strings |
 | `.get_label_details()` | `-> list[PullRequestLabel]` | Full label objects |
-| `.add_label(name)` | `-> None` | Add a label |
-| `.remove_label(name)` | `-> None` | Remove a label |
+| `.add_tag(name)` | `-> None` | Add a label |
+| `.remove_tag(name)` | `-> None` | Remove a label |
 | `.sync_labels(desired)` | `(set[str]) -> None` | Set labels to exactly *desired* |
-| `.get_reviewers()` | `-> list[PullRequestReviewer]` | All reviewers |
+| `.list_reviewers()` | `-> list[PullRequestReviewer]` | All reviewers |
 | `.add_reviewer(reviewer_id, *, is_required, is_reapprove)` | `-> None` | Add/update a reviewer |
 | `.remove_reviewer(reviewer_id)` | `-> None` | Remove a reviewer |
 | `.vote(reviewer_id, vote, *, is_reapprove)` | `-> None` | Cast a vote |
@@ -258,8 +370,8 @@ Obtained via `Project.get_work_item`, `Project.iter_work_items`, `Project.create
 | `.iteration_path` | `str \| None` | `System.IterationPath` field |
 | `.info` | `WorkItemInfo` | Full work item data |
 | `.api_call` | `ApiCall` | Work-item-level API call |
-| `.project` | `Project` | Parent project — zero-cost |
-| `.org` | `Organization` | Parent org — zero-cost |
+| `.project` | `Project` | Parent project - zero-cost |
+| `.org` | `Organization` | Parent org - zero-cost |
 
 **Methods**:
 
@@ -270,13 +382,13 @@ Obtained via `Project.get_work_item`, `Project.iter_work_items`, `Project.create
 | `.update(fields, *, multiline_fields_format)` | `-> None` | Update fields |
 | `.move(*, iteration_path, area_path)` | `-> None` | Move to different iteration/area |
 | `.delete(*, destroy=False)` | `-> None` | Soft-delete the work item; `destroy=True` removes it permanently |
-| `.get_tags()` | `-> list[str]` | Tags currently set |
+| `.list_tags()` | `-> list[str]` | Tags currently set |
 | `.add_tag(tag)` | `(str) -> list[str]` | Add a tag; returns updated list |
 | `.remove_tag(tag)` | `(str) -> list[str]` | Remove a tag; returns updated list |
 | `.iter_comments()` | `-> Iterator[WorkItemComment]` | All comments |
 | `.add_comment(text, *, comment_format)` | `-> WorkItemComment` | Add a comment |
 | `.update_comment(comment_id, text)` | `-> WorkItemComment` | Edit an existing comment |
-| `.delete_comment(comment_id)` | `-> None` | Delete a comment |
+| `.remove_comment(comment_id)` | `-> None` | Delete a comment |
 | `.add_attachment(filename, content)` | `(str, bytes) -> WorkItemAttachmentRef` | Upload and attach a file |
 | `.download_attachment(ref)` | `(WorkItemAttachmentRef) -> bytes` | Download attachment bytes |
 | `.add_link(other, link_type, *, comment)` | `-> None` | Link to another work item |
@@ -315,9 +427,9 @@ Obtained via `Project.get_build`, `Project.iter_builds`, `Project.start_build`.
 | `.requested_for` | `str \| None` | Display name of the identity the build was requested for |
 | `.info` | `BuildDetails` | Full build data |
 | `.api_call` | `ApiCall` | Build-level API call |
-| `.pipeline` | `Pipeline` | Owning pipeline — zero-cost (cache lookup) |
-| `.project` | `Project` | Parent project — zero-cost |
-| `.org` | `Organization` | Parent org — zero-cost |
+| `.pipeline` | `Pipeline` | Owning pipeline - zero-cost (cache lookup) |
+| `.project` | `Project` | Parent project - zero-cost |
+| `.org` | `Organization` | Parent org - zero-cost |
 
 **Methods**:
 
@@ -438,7 +550,7 @@ Obtained via `Project.iter_variable_groups`, `Project.get_variable_group`.
 | `.refresh()` | `-> None` | Re-fetch variable group info |
 | `.update(variables, *, name, description, var_group_type, provider_data)` | `-> None` | Replace all variables (and optionally metadata) |
 | `.set_variable(var_name, value, *, is_secret)` | `-> None` | Set or update a single variable |
-| `.delete_variable(var_name)` | `-> None` | Remove a single variable |
+| `.unset_variable(var_name)` | `-> None` | Remove a single variable |
 | `.delete()` | `-> None` | Permanently delete the variable group |
 
 ---
@@ -459,7 +571,7 @@ Obtained via `Project.iter_teams`, `Project.get_team`.
 | `.set_field_settings(settings)` | `(TeamFieldSettings) -> TeamFieldSettings` | Replace default and assigned area paths |
 | `.add_iteration(iteration_id)` | `-> None` | Assign an iteration to the team |
 | `.iter_members()` | `-> Iterator[TeamMember]` | Iterate team members |
-| `.get_members()` | `-> list[TeamMember]` | All team members as a list |
+| `.list_members()` | `-> list[TeamMember]` | All team members as a list |
 
 ---
 
@@ -499,7 +611,7 @@ Obtained via `Repository.iter_commits`, `Repository.get_commit`, etc.
 
 ## Raw Layer (`pyado.raw` / `import pyado`)
 
-Lower-level functions — one per ADO REST endpoint. Each takes an `ApiCall` as
+Lower-level functions - one per ADO REST endpoint. Each takes an `ApiCall` as
 its first argument and returns a Pydantic model. Use when the OOP layer does
 not cover an endpoint.
 

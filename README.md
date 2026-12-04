@@ -1,4 +1,4 @@
-# pyado — Python bindings for the Azure DevOps REST API
+# pyado - Python bindings for the Azure DevOps REST API
 
 [![PyPI](https://img.shields.io/pypi/v/pyado.svg)][pypi_]
 [![Status](https://img.shields.io/pypi/status/pyado.svg)][status]
@@ -20,13 +20,13 @@
 [uv]: https://github.com/astral-sh/uv
 
 <p align="center">
-  <img src="docs/banner.svg" alt="pyado — Python bindings for the Azure DevOps REST API" width="860"/>
+  <img src="docs/banner.svg" alt="pyado - Python bindings for the Azure DevOps REST API" width="860"/>
 </p>
 
 [![Typing SVG](https://readme-typing-svg.demolab.com?font=Fira+Code&size=15&pause=2500&color=0078D4&vCenter=true&width=760&height=45&lines=pr+%3D+repo.create_pull_request%28%22Deploy+v2.1%22%2C+%22feature%2Fv2%22%2C+%22main%22%29;wi.update%28%7B%22System.State%22%3A+%22Resolved%22%7D%29;build+%3D+proj.pipelines.start_build%28pipeline%29;vg.set_variable%28%22API_TOKEN%22%2C+%22secret-v2%22%2C+is_secret%3DTrue%29;repo.commit%28%22main%22%2C+%22chore%3A+update+config%22%2C+%5BEditFile%28...%29%5D%29;for+pr+in+proj.repos.iter_active_prs%28%29%3A+print%28pr.title%29)](https://readme-typing-svg.demolab.com)
 
 **Typed, Pydantic-backed wrappers and Pythonic convenience methods for the
-Azure DevOps REST API — no raw dicts, no string parsing, full IDE completion.**
+Azure DevOps REST API - no raw dicts, no string parsing, full IDE completion.**
 
 ---
 
@@ -46,7 +46,7 @@ builds on top of the raw layer and exposes every ADO resource as a Python object
 `AzureDevOpsService` is the single entry point; from there you navigate a strict
 ownership hierarchy down to repositories, pull requests, work items, builds,
 pipelines, variable groups, teams, and classification nodes. Objects cache their
-data lazily on first access and share identity across paths — fetching
+data lazily on first access and share identity across paths - fetching
 `build.project` and calling `org.get_project("MyProject")` both return the exact
 same `Project` instance. Authentication, retries, connection pooling, and
 content-type negotiation are handled entirely by the framework.
@@ -96,7 +96,7 @@ wi = proj.boards.create_work_item(
 ```python
 repo = proj.repos.get_repository("myrepo")
 
-# Create — branch names are normalised automatically
+# Create - branch names are normalised automatically
 pr = repo.create_pull_request(
     title="Deploy v2.1",
     source_branch="feature/v2",
@@ -104,7 +104,7 @@ pr = repo.create_pull_request(
     description="Promotes the v2 feature branch.",
 )
 pr.add_reviewer(reviewer_id, is_required=True)
-pr.add_label("ready-to-merge")
+pr.add_tag("ready-to-merge")
 pr.link_work_item(wi)  # shows on both the PR page and the work item
 
 # List all active PRs across every repo in the project
@@ -139,8 +139,8 @@ for approval in proj.pipelines.iter_approvals():
 ### Repositories and file commits
 
 ```python
-# Read file content — no local git clone required
-text = repo.get_file_at_branch("/config.json", "main")
+# Read file content - no local git clone required
+text = repo.get_file_by_branch("/config.json", "main")
 
 # Push changes programmatically
 result = repo.commit(
@@ -156,7 +156,7 @@ print(result.commits[0].commit_id)
 
 # Branches and tags
 repo.create_branch("feature/new-branch", from_commit="abc123")
-repo.create_tag("v1.2.3", "abc123")
+repo.create_git_tag("v1.2.3", "abc123")
 for tag in proj.repos.iter_git_tags("myrepo"):
     print(tag.name, tag.commit_id)
 ```
@@ -166,10 +166,10 @@ for tag in proj.repos.iter_git_tags("myrepo"):
 ```python
 vg = proj.pipelines.library.get_variable_group("my-secrets")
 
-# Read-modify-write — safe for concurrent callers
+# Read-modify-write - safe for concurrent callers
 vg.set_variable("API_KEY", "new-value")
 vg.set_variable("API_SECRET", "s3cr3t", is_secret=True)
-vg.delete_variable("DEPRECATED_KEY")
+vg.unset_variable("DEPRECATED_KEY")
 vg.refresh()
 ```
 
@@ -228,10 +228,10 @@ pyado resolves credentials from three sources, checked in order:
 |---|---|---|
 | Personal access token | `pat="<token>"` | `AZURE_DEVOPS_EXT_PAT` |
 | Organisation URL | `org="https://dev.azure.com/myorg"` | `AZURE_DEVOPS_ORG` or `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI` |
-| Azure identity | `credential=DefaultAzureCredential()` | _(any azure-identity flow)_ |
+| Azure identity | `azure_credentials=DefaultAzureCredential()` | _(any azure-identity flow)_ |
 
 ```python
-# From environment variables — useful in CI/CD (SYSTEM_ACCESSTOKEN works too)
+# From environment variables - useful in CI/CD (SYSTEM_ACCESSTOKEN works too)
 svc = pyado.AzureDevOpsService()
 
 # Azure managed identity or workload identity federation
@@ -239,20 +239,20 @@ from azure.identity import DefaultAzureCredential
 
 svc = pyado.AzureDevOpsService(
     org="https://dev.azure.com/myorg",
-    credential=DefaultAzureCredential(),
+    azure_credentials=DefaultAzureCredential(),
 )
 ```
 
 The underlying `requests.Session` is LRU-cached per access token, so
 constructing multiple `ApiCall` objects with the same token all share
-a single connection pool — no reconnect overhead.
+a single connection pool - no reconnect overhead.
 
 ---
 
 ## What you get
 
 - **Full type safety.** Every function accepts and returns [Pydantic] models.
-  Bad inputs — wrong URL scheme, missing required field, invalid UUID — are
+  Bad inputs - wrong URL scheme, missing required field, invalid UUID - are
   caught at construction time with a clear validation error, not buried inside
   an HTTP 400 response long after the call was made. IDE completion works on
   every field of every request and response model.
@@ -269,7 +269,7 @@ a single connection pool — no reconnect overhead.
 
 - **Optimistic concurrency for git operations.** pyado reads the current HEAD
   SHA before every push and passes it as `old_object_id`, so concurrent pushes
-  to the same branch cannot silently overwrite each other — ADO rejects the
+  to the same branch cannot silently overwrite each other - ADO rejects the
   later write, and the caller retries with the updated SHA.
 
 - **Pythonic convenience methods.** Push a commit without touching git
@@ -324,10 +324,10 @@ overview to help you decide which package fits your use case.
 
 ## Further reading
 
-- **[Full usage guide][usage]** — every domain with detailed examples including the raw API
-- **[API reference][read the docs]** — auto-generated from docstrings
-- **[Contributor Guide]** — coding standards, architecture, and how to get started
-- **[Alternatives][alternatives]** — side-by-side comparison with `azure-devops` and raw `requests`
+- **[Full usage guide][usage]** - every domain with detailed examples including the raw API
+- **[API reference][read the docs]** - auto-generated from docstrings
+- **[Contributor Guide]** - coding standards, architecture, and how to get started
+- **[Alternatives][alternatives]** - side-by-side comparison with `azure-devops` and raw `requests`
 
 ---
 

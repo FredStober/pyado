@@ -36,6 +36,7 @@ from tests.integration.raw._support import (
     console,
 )
 from tests.integration.raw.test_onpremise_pipeline import (
+    _cancel_on_exit,
     _extract_variables_from_log,
     _wait_for_and_approve,
 )
@@ -190,16 +191,24 @@ def test_agentless_task_reporting(
     if pipeline is None:
         pytest.skip(reason="onpremise pipeline not found")
 
-    existing = {
-        a.id
-        for a in raw.iter_approvals(
-            project_api_call, state=raw.PipelineApprovalStatus.PENDING
-        )
-    }
     triggered = raw.post_pipeline_run(project_api_call, pipeline.id)
     assert triggered is not None
     build_api_call = raw.get_build_api_call(project_api_call, triggered.id)
-    _wait_for_and_approve(project_api_call, existing)
+    with _cancel_on_exit(build_api_call):
+        _drive_agentless_run(
+            project_api_call, build_api_call, triggered.id, org_url, token
+        )
+
+
+def _drive_agentless_run(
+    project_api_call: raw.ApiCall,
+    build_api_call: raw.ApiCall,
+    build_id: raw.BuildId,
+    org_url: str,
+    token: str,
+) -> None:
+    """Approve the run and exercise the agentless-task write APIs."""
+    _wait_for_and_approve(project_api_call, build_id)
 
     variables = _system_token(build_api_call)
     if not variables.get("SYSTEM_ACCESSTOKEN"):
@@ -239,7 +248,7 @@ def test_agentless_task_reporting(
     session = TimelineSession.from_tokens(
         org_name=org_url.rsplit("/", 1)[-1],
         project_id=uuid.UUID(variables["SYSTEM_TEAMPROJECTID"]),
-        build_id=triggered.id,
+        build_id=build_id,
         admin_token=token,
         system_token=variables["SYSTEM_ACCESSTOKEN"],
     )

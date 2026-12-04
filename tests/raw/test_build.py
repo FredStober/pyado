@@ -540,9 +540,29 @@ class TestPostBuildTag:
             result = put_build_tag(api_call, "new-tag")
         assert "new-tag" in result
 
+    @staticmethod
+    def test_tag_is_one_encoded_path_segment(api_call: ApiCall) -> None:
+        """A tag with reserved characters and a slash stays one path segment."""
+        mock_response = _make_mock_response({"value": []})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            put_build_tag(api_call, "rel/1 #2?")
+        assert mock_req.call_args.kwargs["url"].endswith("/tags/rel%2F1%20%232%3F")
+
 
 class TestDeleteBuildTag:
     """Tests for delete_build_tag."""
+
+    @staticmethod
+    def test_tag_is_one_encoded_path_segment(api_call: ApiCall) -> None:
+        """A tag with reserved characters and a slash stays one path segment."""
+        mock_response = _make_mock_response({"value": []})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            delete_build_tag(api_call, "rel/1 #2?")
+        assert mock_req.call_args.kwargs["url"].endswith("/tags/rel%2F1%20%232%3F")
 
     @staticmethod
     def test_returns_remaining_tag_list(api_call: ApiCall) -> None:

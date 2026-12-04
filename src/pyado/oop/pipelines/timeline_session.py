@@ -1087,6 +1087,10 @@ class TimelineSession:
         also works for the *running task of an agent job*, whose ``log`` is
         ``null`` while it runs: allocate, attach and append worked from outside.
 
+        Inside :meth:`batch` the attachment is queued with the other writes, so
+        attach the log of a record you created in the *same* batch only after the
+        block (ADO rejects one record twice in one request).
+
         Args:
             target: The record.
 
@@ -1096,7 +1100,7 @@ class TimelineSession:
         plan = self.plan_id()
         plan_call = raw.get_plan_api_call(self._admin, _HUB, plan)
         info = raw.post_new_log(plan_call, f"logs\\{target.record_id}")
-        self._patch(
+        self._send(
             [
                 _RecordWrite(
                     id=target.record_id, log=info.model_dump(mode="json", by_alias=True)

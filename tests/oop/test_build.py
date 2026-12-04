@@ -363,9 +363,21 @@ class TestBuild:
         mock_iter.assert_called_once()
 
     def test_add_tag_delegates(self) -> None:
+        build = _make_build()
         with patch("pyado.oop.pipelines.build.raw.put_build_tag") as mock_tag:
-            _make_build().add_tag("tag-a")
-        mock_tag.assert_called_once()
+            build.add_tag("tag-a")
+        mock_tag.assert_called_once_with(build.api_call, "tag-a")
+
+    def test_tag_changes_invalidate_cached_info(self) -> None:
+        """``info.tags`` is re-fetched after a tag was added or removed."""
+        build = _make_build()
+        with patch("pyado.oop.pipelines.build.raw.put_build_tag"):
+            build.add_tag("a")
+        assert build._info is None
+        other = _make_build()
+        with patch("pyado.oop.pipelines.build.raw.delete_build_tag"):
+            other.remove_tag("a")
+        assert other._info is None
 
     def test_iter_tags_delegates(self) -> None:
         with patch("pyado.oop.pipelines.build.raw.iter_build_tags") as mock_iter:
@@ -374,9 +386,10 @@ class TestBuild:
         assert result == ["tag-x"]
 
     def test_remove_tag_delegates(self) -> None:
+        build = _make_build()
         with patch("pyado.oop.pipelines.build.raw.delete_build_tag") as mock_del:
-            _make_build().remove_tag("old-tag")
-        mock_del.assert_called_once()
+            build.remove_tag("old-tag")
+        mock_del.assert_called_once_with(build.api_call, "old-tag")
 
     def test_iter_timeline_records_delegates(self) -> None:
         with patch("pyado.oop.pipelines.build.raw.iter_timeline_records") as mock_iter:
@@ -533,6 +546,25 @@ class TestBuildCancel:
             result = build.cancel_run()
         mock_cancel.assert_called_once_with(build.project.api_call, 5, 100)
         assert result is run_info
+
+    def test_cancel_run_invalidates_cached_info(self) -> None:
+        """The build is cancelling afterwards, so the cached status is stale."""
+        build = _make_build(build_id=100, pipeline_id=5)
+        with patch(
+            "pyado.oop.pipelines.build._build.cancel_pipeline_run"
+        ) as mock_cancel:
+            mock_cancel.return_value = _pipeline_run_info(100, 5)
+            build.cancel_run()
+        assert build._info is None
+
+    def test_cancel_keeps_no_unexpanded_info_when_expanded(self) -> None:
+        """A PATCH body lacks the expand, so it must not replace expanded info."""
+        build = _make_build()
+        build.refresh(BuildExpand.ALL)
+        with patch("pyado.oop.pipelines.build._build.cancel_build") as mock_cancel:
+            mock_cancel.return_value = _build_details()
+            build.cancel()
+        assert build._info is None
 
     def test_cancel_run_uses_definition_id(self) -> None:
         build = _make_build(build_id=200, pipeline_id=99)

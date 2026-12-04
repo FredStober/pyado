@@ -69,8 +69,8 @@ def test_build_definition_lifecycle(
         pytest.skip("needs a repository with a commit and an agent queue")
 
     suffix = uuid.uuid4().hex[:8]
-    branch = f"refs/heads/pyado-smoke-def-{suffix}"
-    yaml_path = f"/pyado_smoke_def_{suffix}.yml"
+    branch = f"refs/heads/pyado-it-def-{suffix}"
+    yaml_path = f"/pyado_it_def_{suffix}.yml"
     head = commits[0].commit_id
     raw.post_repository_refs(
         repo_api_call,
@@ -84,7 +84,7 @@ def test_build_definition_lifecycle(
                 ref_updates=[raw.make_ref_update(branch, head)],
                 commits=[
                     raw.GitPushCommit(
-                        comment="[pyado-smoke-test] add pipeline yaml",
+                        comment="[pyado-it] add pipeline yaml",
                         changes=[
                             raw.GitPushChange(
                                 change_type=raw.GitChangeType.ADD,
@@ -99,7 +99,7 @@ def test_build_definition_lifecycle(
         definition = raw.post_build_definition(
             project_api_call,
             raw.BuildDefinitionCreateRequest(
-                name=f"pyado-smoke-def-{suffix}",
+                name=f"pyado-it-def-{suffix}",
                 queue=raw.BuildDefinitionQueue(id=queues[0].id),
                 process=raw.BuildDefinitionProcess(yaml_filename=yaml_path),
                 repository=raw.BuildDefinitionRepository(

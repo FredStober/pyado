@@ -306,7 +306,7 @@ class WorkItemState(StrEnum):
     States are process-template-specific and can be customised per project.
     This enum covers all states shipped with the Agile, Scrum, CMMI, and Basic
     templates.  For projects with custom states, pass the state name as a plain
-    string — the field accepts any ``str`` value regardless.
+    string - the field accepts any ``str`` value regardless.
 
     To define a project-specific state set that reuses standard values alongside
     custom ones, declare your own ``StrEnum`` and assign members from this
@@ -668,7 +668,7 @@ class ClassificationNode(AdoBaseModel):
     distinction matters for the ``attributes`` field:
 
     - **Iterations** may carry ``attributes.startDate`` / ``attributes.finishDate``.
-    - **Areas** never have ``attributes`` — the field will always be ``None``.
+    - **Areas** never have ``attributes`` - the field will always be ``None``.
     """
 
     id: ClassificationNodeId
@@ -837,7 +837,7 @@ def iter_work_item_comments(
     """Iterate over comments on a work item.
 
     Note:
-        Uses cursor-based pagination via ``continuationToken`` — this is an
+        Uses cursor-based pagination via ``continuationToken`` - this is an
         intentional ADO WIT Comments endpoint design.  The endpoint does not
         support the standard ``$skip``/``$top`` offset pagination used by
         other ADO endpoints.

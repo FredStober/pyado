@@ -23,7 +23,7 @@ __all__ = ["WorkItemType"]
 class WorkItemType:
     """Metadata about an ADO work item type.
 
-    This class is exported from ``pyado.oop`` only — not from
+    This class is exported from ``pyado.oop`` only - not from
     ``pyado`` directly, where ``pyado.WorkItemType`` refers to the
     raw model alias.
 
@@ -81,12 +81,12 @@ class WorkItemType:
 
     @property
     def project(self) -> "Project":
-        """Project this work item type belongs to — zero-cost."""
+        """Project this work item type belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this work item type belongs to — zero-cost."""
+        """Organisation this work item type belongs to - zero-cost."""
         return self._project.org
 
     def iter_states(self) -> Iterator[WorkItemStateInfo]:

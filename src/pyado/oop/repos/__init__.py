@@ -1,6 +1,6 @@
 """Repos section of the Azure DevOps OOP layer.
 
-Exposes :class:`ProjectRepos` — the ``project.repos`` section object — plus
+Exposes :class:`ProjectRepos` - the ``project.repos`` section object - plus
 re-exports of all resource classes in this sub-package.
 """
 # Copyright (c) 2023, Fred Stober

@@ -56,7 +56,7 @@ def iter_teams(org_api_call: ApiCall, project_name: str) -> Iterator[TeamInfo]:
     The ADO teams endpoint is ``GET {org}/_apis/projects/{project}/teams``.
     The project identifier sits *under* ``/_apis/``, so a project-scoped
     ``ApiCall`` (whose base URL is ``{org}/{project}/_apis``) cannot be used
-    here — it would produce the wrong path ``{org}/{project}/_apis/teams``.
+    here - it would produce the wrong path ``{org}/{project}/_apis/teams``.
     An organisation-level ``ApiCall`` is required so that ``project_name`` can
     be appended after ``/_apis/projects/``.
 

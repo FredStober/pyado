@@ -1,4 +1,4 @@
-"""Azure DevOps Work API — board configuration (columns, swimlanes, card settings)."""
+"""Azure DevOps Work API - board configuration (columns, swimlanes, card settings)."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 

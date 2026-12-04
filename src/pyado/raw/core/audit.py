@@ -41,7 +41,7 @@ class AuditLogEntry(AdoBaseModel, extra="ignore"):
     correlation_id: str | None = None
     activity_id: str | None = None
     actor_display_name: str | None = None
-    actor_upn: str | None = None
+    actor_upn: str | None = Field(default=None, alias="actorUPN")
     actor_user_id: str | None = None
     authentication_mechanism: str | None = None
     scope_type: str | None = None

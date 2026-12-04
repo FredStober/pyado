@@ -472,6 +472,38 @@ class TestGetBuildByUrl:
             svc.get_build_by_url("https://example.com/not-ado", build_id=100)
 
 
+class TestProjectFromUrl:
+    """The project of a ``*_by_url`` call is cached and its name is unquoted."""
+
+    def test_percent_encoded_name_is_unquoted(self) -> None:
+        project = _make_service()._project_for_url_name("My%20Proj")
+        assert project.name == "My Proj"
+        assert "/My%20Proj/" in project.api_call.url.unicode_string()
+
+    def test_same_project_is_one_object(self) -> None:
+        svc = _make_service()
+        assert svc._project_for_url_name("My%20Proj") is svc._project_for_url_name(
+            "My Proj"
+        )
+
+    def test_url_project_is_the_organisation_project(self) -> None:
+        """``Organization.get_project`` and a URL resolve to the same object."""
+        svc = _make_service()
+        info = _project_info("My Proj")
+        with patch("pyado.oop.organization.raw.get_project", return_value=info):
+            from_org = svc.org.get_project("My Proj")
+        assert svc._project_for_url_name("My%20Proj") is from_org
+
+    def test_by_url_methods_use_the_cached_project(self) -> None:
+        svc = _make_service()
+        mock_iter = MagicMock(return_value=iter([_repo_info()]))
+        with patch(
+            "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
+        ):
+            repo = svc.get_repository_by_url(f"{ORG_URL}/My%20Proj/_git/myrepo")
+        assert repo.project is svc._project_for_url_name("My%20Proj")
+
+
 class TestOopApiSearchCalls:
     def test_search_api_call_returns_api_call(self) -> None:
         svc = _make_service()

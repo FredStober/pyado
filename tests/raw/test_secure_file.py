@@ -48,6 +48,26 @@ class TestListSecureFiles:
         assert isinstance(results[0], SecureFileInfo)
 
 
+class TestSecureFileAuthors:
+    @staticmethod
+    def test_author_is_an_identity_object(api_call: ApiCall) -> None:
+        """ADO returns createdBy/modifiedBy as identity objects, not strings."""
+        identity = {"id": str(uuid4()), "displayName": "Jane", "uniqueName": "j@x.org"}
+        payload = {
+            "id": str(_FILE_ID),
+            "name": "cert.p12",
+            "createdBy": identity,
+            "modifiedBy": identity,
+        }
+        mock_resp = _make_mock_response(payload)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            result = get_secure_file(api_call, _FILE_ID)
+        assert result.created_by is not None
+        assert result.created_by.display_name == "Jane"
+        assert result.modified_by is not None
+        assert result.modified_by.unique_name == "j@x.org"
+
+
 class TestIterSecureFiles:
     @staticmethod
     def test_yields_secure_file_infos(api_call: ApiCall) -> None:

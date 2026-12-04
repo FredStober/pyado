@@ -22,11 +22,11 @@ def test_git_tags_write(
     if repo is None or repo_api_call is None or not commits:
         return
 
-    tag_name = f"smoke-tag-{rng.randint(10000, 99999)}"
+    tag_name = f"pyado-it-tag-{rng.randint(10000, 99999)}"
     head_sha = commits[0].commit_id
     raw.post_git_tag(repo_api_call, tag_name, head_sha)
     raw.delete_git_tag(repo_api_call, tag_name, head_sha)
-    annotated_name = f"smoke-atag-{rng.randint(10000, 99999)}"
+    annotated_name = f"pyado-it-atag-{rng.randint(10000, 99999)}"
     atag = raw.post_annotated_tag(
         repo_api_call,
         raw.AnnotatedTagRequest.from_commit(

@@ -45,7 +45,7 @@ The fastest path to a fix is a minimal reproducible test case.
 
 Open a feature request on the [Issue Tracker]. Describe the use case and why
 pyado is the right place to solve it (rather than, say, calling `build_call()`
-directly). It helps to open a discussion before writing code — this avoids
+directly). It helps to open a discussion before writing code - this avoids
 work that might not align with the project's design.
 
 ---
@@ -88,7 +88,7 @@ Tests live in `tests/`. Naming conventions:
 | Test file | `test_<module_name>.py` |
 | Test function | `test_<functionality>_<expected_behaviour>()` |
 
-Keep test data realistic but synthetic. No PII. Avoid over-mocking — test
+Keep test data realistic but synthetic. No PII. Avoid over-mocking - test
 observable behaviour, not internal call sequences.
 
 ---
@@ -131,7 +131,7 @@ $ git add .secrets.baseline
 
 ### Language and runtime
 
-- **Python 3.11 only** — `requires-python = ">=3.11"`
+- **Python 3.11 only** - `requires-python = ">=3.11"`
 - **Double quotes** for strings
 - `snake_case` for variables and functions, `PascalCase` for classes,
   `UPPER_SNAKE_CASE` for module-level constants
@@ -140,7 +140,7 @@ $ git add .secrets.baseline
 
 | Tool | Role | Config |
 |---|---|---|
-| [ruff] | Lint + format | `pyproject.toml` — `select = ["ALL"]` |
+| [ruff] | Lint + format | `pyproject.toml` - `select = ["ALL"]` |
 | [mypy] | Type checking | strict mode |
 | [pytest] | Test runner | 100% branch coverage enforced |
 
@@ -175,14 +175,14 @@ def my_function(api_call: ApiCall, work_item_id: WorkItemId) -> WorkItemInfo:
 
 ### Design principles (in priority order)
 
-1. **KISS** — write the simplest thing that works.
-2. **SOLID** — single responsibility, open/closed, etc.
-3. **DRY** — don't repeat yourself.
-4. **YAGNI** — no code for hypothetical future requirements.
+1. **KISS** - write the simplest thing that works.
+2. **SOLID** - single responsibility, open/closed, etc.
+3. **DRY** - don't repeat yourself.
+4. **YAGNI** - no code for hypothetical future requirements.
 
 Practical rules that follow from these:
 
-- No global state — pass everything explicitly.
+- No global state - pass everything explicitly.
 - No error handling for scenarios that cannot happen.
 - No abstractions for code that appears only once.
 - No features beyond what was asked.
@@ -192,52 +192,43 @@ Practical rules that follow from these:
 All request and response types are Pydantic v2 `BaseModel` subclasses.
 Raw `dict` is never returned from any public function.
 
-- **Multi-field request models are public** (no `_` prefix) — callers may need
+- **Multi-field request models are public** (no `_` prefix) - callers may need
   to construct them directly.
 - Single-field internal wrappers may be private.
 - Never use `model_config = ConfigDict(populate_by_name=True)` as a shortcut
-  to avoid aliasing correctly — keep the alias and expose the Python-friendly
+  to avoid aliasing correctly - keep the alias and expose the Python-friendly
   name through the field definition.
 
 ---
 
 ## Package architecture
 
-pyado has two layers.  All raw functions are re-exported through the top-level
-`pyado` namespace.  The OOP layer is a preview API imported from `pyado.oop`.
+pyado has two layers.  Public raw symbols and every OOP class are re-exported
+through the top-level `pyado` namespace.  The OOP layer is a preview API that is
+also importable from `pyado.oop`.
 
 ```
 src/pyado/
-├── __init__.py         ← re-exports everything from raw/
+├── __init__.py         ← re-exports from raw/ and oop/
 ├── raw/                ← one function per ADO REST endpoint
 │   ├── _core.py        ← ApiCall, shared primitive types, HTTP machinery
-│   ├── build.py
-│   ├── git.py
-│   ├── identity.py
-│   ├── pipeline.py
-│   ├── profile.py
-│   ├── project.py
-│   ├── pull_request.py
-│   ├── variable_group.py
-│   └── work_item.py
+│   ├── boards/         ← work items, boards, teams, test plans
+│   ├── core/           ← identity, process, profile, project, security, audit
+│   ├── overview/       ← dashboards, wikis
+│   ├── pipelines/      ← builds, pipelines, releases, environments, agents
+│   ├── repos/          ← git, pull requests, policies
+│   ├── settings/       ← service endpoints, project settings
+│   └── test/           ← test runs and results
 └── oop/                ← OOP resource objects (preview layer)
     ├── service.py      ← AzureDevOpsService, entry point
     ├── organization.py
-    ├── project.py
-    ├── repository.py
-    ├── pull_request.py
-    ├── work_item.py
-    ├── build.py
-    ├── pipeline.py
-    ├── variable_group.py
-    ├── team.py
-    ├── iteration.py
-    ├── area.py
-    ├── _build.py       ← private helpers: payload construction + multi-step logic
-    ├── _git.py
-    ├── _pull_request.py
-    ├── _variable_group.py
-    └── _work_item.py
+    ├── project.py      ← Project; section objects repos / boards / pipelines / settings
+    ├── boards/         ← ProjectBoards, WorkItem, Team, Iteration, Area (+ _work_item.py)
+    ├── pipelines/      ← ProjectPipelines, Build, Pipeline, VariableGroup (+ _build.py, _variable_group.py)
+    ├── repos/          ← ProjectRepos, Repository, PullRequest, Commit (+ _git.py, _pull_request.py)
+    ├── overview/       ← Wiki, Dashboard
+    ├── settings/       ← ProjectSettings, ServiceEndpoint
+    └── core/           ← Process, search
 ```
 
 ### The two layers
@@ -245,7 +236,7 @@ src/pyado/
 | Layer | Responsibility |
 |---|---|
 | `pyado.raw` | One function per ADO REST endpoint. Accepts fully-built Pydantic request models; returns Pydantic response models. No payload construction, no pagination, no multi-step logic. |
-| `pyado.oop` | OOP resource objects (`AzureDevOpsService → Organization → Project → …`). Private helpers (`oop/_*.py`) accept plain Python values, construct request models, own pagination loops, and orchestrate multi-step operations. All HTTP goes through `pyado.raw`. |
+| `pyado.oop` | OOP resource objects (`AzureDevOpsService → Organization → Project → …`). Private helpers (`oop/<area>/_*.py`) accept plain Python values, construct request models, own pagination loops, and orchestrate multi-step operations. All HTTP goes through `pyado.raw`. |
 
 ### Rules for `raw/`
 
@@ -258,16 +249,17 @@ src/pyado/
 
 ### Rules for `oop/` private helpers
 
-The private modules (`oop/_build.py`, `oop/_git.py`, `oop/_pull_request.py`,
-`oop/_variable_group.py`, `oop/_work_item.py`) bridge the OOP objects and the
+The private modules (`oop/pipelines/_build.py`, `oop/repos/_git.py`,
+`oop/repos/_pull_request.py`, `oop/pipelines/_variable_group.py`,
+`oop/boards/_work_item.py`) bridge the OOP objects and the
 `raw/` layer.
 
-1. **Accept primitive arguments.** Strings, ints, enums — no Pydantic models
+1. **Accept primitive arguments.** Strings, ints, enums - no Pydantic models
    at the call site unless there is no simpler alternative.
 2. **Construct request models internally.** Build the Pydantic model, then
    pass it to the corresponding `raw/` function.
 3. **Own pagination.** `iter_*` functions yield individual items and page
-   through results internally — callers should never need to manage `skip`/`top`.
+   through results internally - callers should never need to manage `skip`/`top`.
 4. **Delegate all HTTP to `raw/`.** Never call `api_call.get()` / `.post()` /
    `.patch()` / `.delete()` directly from `oop/` modules.
 5. **Intent-expressing names are allowed.** `push_commits` wrapping `post_push`,
@@ -290,7 +282,7 @@ cache is bounded at 8 so applications that use a small number of tokens still
 benefit without accumulating sessions indefinitely.
 
 A practical consequence: do not recreate `ApiCall` on every call.  Construct it
-once and pass it around — the underlying session and its connection pool are
+once and pass it around - the underlying session and its connection pool are
 shared automatically.
 
 ### Content-type negotiation
@@ -306,7 +298,7 @@ ADO expects different `Content-Type` headers depending on the operation:
 `_get_content_type` detects the payload type from the value being sent.  A list
 of dicts each containing `op` and `path` keys is treated as a JSON Patch
 document; raw `bytes` triggers the octet-stream type; everything else uses
-`application/json`.  Callers never specify the content-type directly — it
+`application/json`.  Callers never specify the content-type directly - it
 follows from the shape of the request.
 
 ### Why JSON Patch for work item mutations
@@ -315,7 +307,7 @@ The ADO Work Item Tracking API uses [JSON Patch][jsonpatch] (RFC 6902) for all
 mutations.  A field update, a relation addition, and a multiline-format hint are
 all expressed as patch operations with a `path` and a `value`.  This is an API
 constraint imposed by Microsoft, not a pyado choice.  `JsonPatchAdd` models the
-only operation type pyado requires — `op: "add"`, which ADO uses both for adding
+only operation type pyado requires - `op: "add"`, which ADO uses both for adding
 new values and for overwriting existing ones.
 
 The `multilineFieldsFormat` patch path (`/multilineFieldsFormat/<field>`) is a
@@ -341,7 +333,7 @@ All three cases surface as `RuntimeError` with a readable message.
 
 ### Retry strategy
 
-`ApiCall._request` retries up to 3 times, but only on `ConnectionResetError` —
+`ApiCall._request` retries up to 3 times, but only on `ConnectionResetError` -
 a TCP-level reset that occurs when a long-lived pooled connection is silently
 closed by the server between requests.  HTTP-level errors (4xx, 5xx) are *not*
 retried, because they represent definitive ADO responses that would return the
@@ -366,7 +358,7 @@ it does not yet exist, and reject the operation if it already does.  Using
 ADO REST endpoints that return collections accept `$skip` (offset) and `$top`
 (page size) query parameters.  `iter_*` functions manage these internally.
 `iter_commit_diff` additionally inspects the `all_changes_included` flag in
-each page response — when `True`, the current page is the last one and iteration
+each page response - when `True`, the current page is the last one and iteration
 stops without issuing a further request.  This is necessary because the diff
 endpoint does not return a total count, so the only reliable stop condition is
 the flag.
@@ -379,7 +371,7 @@ permanent URL.  That URL is then added to the work item as an `AttachedFile`
 relation via a JSON Patch operation.  `add_work_item_attachment` performs both
 steps in sequence from the caller's perspective, but if the second step fails
 (network error, permission problem), the file remains uploaded but unlinked.
-Re-running the call will upload a second copy — ADO does not de-duplicate by
+Re-running the call will upload a second copy - ADO does not de-duplicate by
 content.
 
 ### Tags as semicolons
@@ -388,7 +380,7 @@ ADO stores work item tags as a single semicolon-and-space-separated string in
 the `System.Tags` field (e.g. `"bug; hotfix; reviewed"`).  pyado parses this on
 read and re-serialises it on write, exposing tags as a plain Python list.
 Comparison inside `add_work_item_tag` and `remove_work_item_tag` is
-case-insensitive because ADO normalises tag casing in the UI — adding `"Bug"` to
+case-insensitive because ADO normalises tag casing in the UI - adding `"Bug"` to
 a work item that already has `"bug"` would produce a duplicate visible only
 through case difference.
 
@@ -396,7 +388,7 @@ through case difference.
 
 Several functions accept a branch name as either a short name (`"main"`) or a
 full ref (`"refs/heads/main"`).  The private `_full_ref` helper in
-`oop/_pull_request.py` canonicalises both forms to `"refs/heads/<name>"` because
+`oop/repos/_git.py` (`_full_ref`) canonicalises both forms to `"refs/heads/<name>"` because
 ADO's ref mutation APIs require the full path.  Functions that only *read* refs
 (e.g. `iter_refs`) do not apply this normalisation because the `nameFilter`
 query parameter accepts a prefix without the `refs/` root.
@@ -409,15 +401,15 @@ Follow these steps whenever adding support for a new ADO endpoint or building a
 new higher-level helper:
 
 1. **`raw/` first.** Add the HTTP call and any request/response Pydantic models
-   to the appropriate domain module (e.g. `raw/git.py`). If the endpoint needs
+   to the appropriate domain module (e.g. `raw/repos/git.py`). If the endpoint needs
    a new multi-field request model, make it public.
 
 2. **Export from `raw/`.** Add new public symbols to `raw/__init__.py` and
    `pyado/__init__.py`.
 
-3. **`oop/_*.py` if needed.** If the new endpoint benefits from payload
+3. **`oop/<area>/_*.py` if needed.** If the new endpoint benefits from payload
    construction, pagination, or multi-step orchestration, add a helper in the
-   matching private module (e.g. `oop/_git.py`) and expose a method on the
+   matching private module (e.g. `oop/repos/_git.py`) and expose a method on the
    relevant OOP class (e.g. `Repository`).
 
 4. **Tests.** Add unit tests. Coverage must remain at 100%.
@@ -451,7 +443,7 @@ def get_work_item_revisions(
 
 ## Building the documentation
 
-Documentation is built with [Sphinx] and [MyST Parser] — the source files are
+Documentation is built with [Sphinx] and [MyST Parser] - the source files are
 Markdown, and the API reference is generated automatically from docstrings via
 `sphinx.ext.autodoc`.
 
@@ -481,8 +473,8 @@ $ uv run --group docs --with sphinx-autobuild sphinx-autobuild docs docs/_build/
 |---|---|
 | `docs/conf.py` | Sphinx configuration (extensions, theme) |
 | `docs/index.md` | Landing page; pulls top section of `README.md` via `{include}` |
-| `docs/usage.md` | Full usage guide with worked examples — see also [Usage Guide] |
-| `docs/reference.md` | API reference — auto-generated from module docstrings |
+| `docs/usage.md` | Full usage guide with worked examples - see also [Usage Guide] |
+| `docs/reference.md` | API reference - auto-generated from module docstrings |
 | `docs/AGENT.md` | Compact API reference for agent/LLM consumption |
 | `docs/quick_reference.md` | One-page signature summary |
 | `docs/alternatives.md` | Comparison with `azure-devops` and raw `requests` |
@@ -496,7 +488,7 @@ $ uv run --group docs --with sphinx-autobuild sphinx-autobuild docs docs/_build/
 ## Submitting a pull request
 
 1. Fork the repo and create a branch from `main`.
-2. Open an issue first if the change is non-trivial — discuss the approach.
+2. Open an issue first if the change is non-trivial - discuss the approach.
 3. Make your changes, add tests, update `docs/usage.md` if adding user-facing
    functionality.
 4. Ensure the full check suite passes locally: `uv run prek run -a`.

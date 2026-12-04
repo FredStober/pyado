@@ -13,7 +13,7 @@ from pyado.raw import WorkItemTypeName
 
 def test_create_and_delete_environment(proj: Project) -> None:
     """Create an environment, find it, then delete it."""
-    name = f"smoke-env-{uuid.uuid4().hex[:8]}"
+    name = f"pyado-it-env-{uuid.uuid4().hex[:8]}"
     env = proj.pipelines.create_environment(name, description="pyado smoke test")
     try:
         assert env.name == name
@@ -28,7 +28,7 @@ def test_create_and_destroy_work_item(proj: Project) -> None:
     """Destroy an item permanently: it is gone and not in the Recycle Bin."""
     wi = proj.boards.create_work_item(
         WorkItemTypeName.TASK,
-        {"System.Title": f"smoke-destroy {uuid.uuid4().hex[:6]}"},
+        {"System.Title": f"pyado-it-destroy {uuid.uuid4().hex[:6]}"},
     )
     assert wi is not None
     work_item_id = wi.id

@@ -64,7 +64,7 @@ class Tag:
 
     @property
     def repo(self) -> "Repository":
-        """Repository this tag belongs to — zero-cost."""
+        """Repository this tag belongs to - zero-cost."""
         return self._repo
 
     # ------------------------------------------------------------------

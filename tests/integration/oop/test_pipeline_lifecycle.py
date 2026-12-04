@@ -29,14 +29,15 @@ def test_pipeline_lifecycle(proj: Project, repo: Repository | None) -> None:
         return
 
     suffix = uuid.uuid4().hex[:8]
-    branch = f"oop-smoke-lifecycle-{suffix}"
-    yaml_path = f"/oop_smoke_lifecycle_{suffix}.yml"
+    branch = f"pyado-it-lifecycle-{suffix}"
+    yaml_path = f"/pyado_it_lifecycle_{suffix}.yml"
     repo.create_branch(branch, head.sha)
     pipeline = None
+    build = None
     try:
-        repo.commit_file_upsert(branch, yaml_path, _YAML, "oop-smoke: lifecycle yaml")
+        repo.commit_file_upsert(branch, yaml_path, _YAML, "pyado-it: lifecycle yaml")
         pipeline = proj.pipelines.create_pipeline(
-            f"oop-smoke-lifecycle-{suffix}",
+            f"pyado-it-lifecycle-{suffix}",
             repository=repo,
             yaml_path=yaml_path,
             branch=branch,
@@ -60,7 +61,15 @@ def test_pipeline_lifecycle(proj: Project, repo: Repository | None) -> None:
         assert build.deleted
     finally:
         if pipeline is not None:
-            with contextlib.suppress(Exception):
-                pipeline.delete()
+            # Deleting a definition under a running build leaves the build
+            # ``cancelling`` for 16-85 minutes: only delete once it finished.
+            if build is None or build.status == BuildStatus.COMPLETED:
+                with contextlib.suppress(Exception):
+                    pipeline.delete()
+            else:
+                console.print(
+                    f"  LEFTOVER: pipeline {pipeline.id} not deleted, "
+                    f"build {build.id} is {build.status}"
+                )
         with contextlib.suppress(Exception):
             repo.delete_branch(branch)

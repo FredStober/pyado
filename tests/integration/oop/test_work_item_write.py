@@ -46,12 +46,12 @@ def test_write_work_item(
     existing_pr: PullRequest | None,
 ) -> None:
     """Create a work item, exercise all write methods, then delete it."""
-    tag_name = f"oop-smoke-{uuid.uuid4().hex[:8]}"
+    tag_name = f"pyado-it-{uuid.uuid4().hex[:8]}"
 
     wi: WorkItem | None = proj.boards.create_work_item(
         WorkItemTypeName.TASK,
         {
-            "System.Title": f"[oop-smoke] OOP smoke test task {uuid.uuid4().hex[:6]}",
+            "System.Title": f"[pyado-it] OOP smoke test task {uuid.uuid4().hex[:6]}",
             "System.Description": "Created by smoke_test_oop.py — safe to delete.",
         },
     )
@@ -75,11 +75,11 @@ def test_write_work_item(
     # Create a second WI to link to
     wi2: WorkItem | None = proj.boards.create_work_item(
         WorkItemTypeName.TASK,
-        {"System.Title": f"[oop-smoke] Link target {uuid.uuid4().hex[:6]}"},
+        {"System.Title": f"[pyado-it] Link target {uuid.uuid4().hex[:6]}"},
     )
     # create_child
     child_wi: WorkItem | None = wi.create_child(
-        WorkItemTypeName.TASK, f"[oop-smoke] Child task {uuid.uuid4().hex[:6]}"
+        WorkItemTypeName.TASK, f"[pyado-it] Child task {uuid.uuid4().hex[:6]}"
     )
     if child_wi:
         wi.list_child_ids()

@@ -42,7 +42,7 @@ class Dashboard:
 
     @property
     def id(self) -> DashboardId:
-        """Dashboard UUID — always known, no API call."""
+        """Dashboard UUID - always known, no API call."""
         return self._id
 
     @property
@@ -52,7 +52,7 @@ class Dashboard:
 
     @property
     def widgets(self) -> list[WidgetInfo]:
-        """Widget list — populated only after a full detail fetch."""
+        """Widget list - populated only after a full detail fetch."""
         return self.info.widgets
 
     @property
@@ -73,17 +73,17 @@ class Dashboard:
 
     @property
     def team(self) -> "Team":
-        """Team this dashboard belongs to — zero-cost."""
+        """Team this dashboard belongs to - zero-cost."""
         return self._team
 
     @property
     def project(self) -> "Project":
-        """Project this dashboard belongs to — zero-cost."""
+        """Project this dashboard belongs to - zero-cost."""
         return self._team.project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this dashboard belongs to — zero-cost."""
+        """Organisation this dashboard belongs to - zero-cost."""
         return self._team.org
 
     def refresh(self) -> None:

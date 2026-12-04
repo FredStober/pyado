@@ -5,11 +5,13 @@ Run with ``uv run pytest tests/integration/raw/build_tabs --no-cov``.
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import time
 
 import pytest
 
 from pyado import raw
+from pyado.exceptions import AzureDevOpsError
 from tests.integration.raw.build_tabs._support import _PREFIX, _suffix
 
 _HOLD_PIPELINE = """
@@ -32,6 +34,18 @@ _SOURCES = {
 _CHECKOUT = "/home/runner/work/1/s"
 
 
+def _cancel_and_wait(project_api_call: raw.ApiCall, build_id: raw.BuildId) -> None:
+    """Cancel *build_id* and wait (bounded) until it has completed."""
+    build_call = raw.get_build_api_call(project_api_call, build_id)
+    deadline = time.monotonic() + 120
+    while time.monotonic() < deadline:
+        if raw.get_build_details(build_call).status == raw.BuildStatus.COMPLETED:
+            return
+        with contextlib.suppress(AzureDevOpsError):
+            raw.patch_build(build_call, raw.BuildStatus.CANCELLING)
+        time.sleep(4)
+
+
 def test_publish_code_coverage_without_the_task(
     project_api_call: raw.ApiCall,
     project_id_api_call: raw.ApiCall,
@@ -51,7 +65,14 @@ def test_publish_code_coverage_without_the_task(
     )
     if repo is None:
         pytest.skip(reason="no 'onpremise' repository")
+    definition = next(
+        iter(raw.iter_pipeline_definitions(project_api_call, name_filter="onpremise")),
+        None,
+    )
+    if definition is None:
+        pytest.skip(reason="no 'onpremise' pipeline definition")
     repo_call = raw.get_repository_api_call(project_api_call, repo.id)
+    queued: raw.BuildDetails | None = None
     branch = f"{_PREFIX}cov-{_suffix()}"
     raw.post_push(
         repo_call,
@@ -83,7 +104,7 @@ def test_publish_code_coverage_without_the_task(
         queued = raw.post_build(
             project_api_call,
             raw.BuildQueueRequest(
-                definition_id=1, source_branch=f"refs/heads/{branch}"
+                definition_id=definition.id, source_branch=f"refs/heads/{branch}"
             ),
         )
         build_call = raw.get_build_api_call(project_api_call, queued.id)
@@ -140,6 +161,8 @@ def test_publish_code_coverage_without_the_task(
             time.sleep(5)
         assert summary.get("summary") == {"covered": 3, "notCovered": 1}, summary
     finally:
+        if queued is not None:
+            _cancel_and_wait(project_api_call, queued.id)
         head = next(
             raw.iter_refs(repo_call, raw.GitRefFilter(name_filter=f"heads/{branch}")),
             None,

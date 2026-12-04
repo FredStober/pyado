@@ -40,6 +40,23 @@ def _page(entries: list[dict[str, Any]], *, has_more: bool, cont: str | None) ->
 
 class TestAuditLog:
     @staticmethod
+    def test_actor_upn_is_read_from_actorupn_key(api_call: ApiCall) -> None:
+        """ADO spells the key ``actorUPN`` (all capitals), not ``actorUpn``."""
+        entry = {**_ENTRY, "actorUPN": "jane@example.com", "actorDisplayName": "Jane"}
+        with patch.object(
+            requests.Session,
+            "request",
+            return_value=_page([entry], has_more=False, cont=None),
+        ):
+            [result] = list_audit_log(
+                api_call,
+                start_time=datetime(2024, 1, 1, tzinfo=UTC),
+                end_time=datetime(2024, 2, 1, tzinfo=UTC),
+            )
+        assert result.actor_upn == "jane@example.com"
+        assert result.actor_display_name == "Jane"
+
+    @staticmethod
     def test_pages_until_no_more(api_call: ApiCall) -> None:
         pages = [
             _page([_ENTRY], has_more=True, cont="t1"),

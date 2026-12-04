@@ -5,9 +5,7 @@
 import pytest
 
 from pyado.oop import (
-    AzureDevOpsService,
     Build,
-    Organization,
     Project,
     PullRequest,
     Repository,
@@ -16,34 +14,6 @@ from pyado.oop import (
 )
 from pyado.raw import PullRequestStatus
 from tests.integration.raw._support import _take
-
-
-@pytest.fixture(scope="session")
-def svc(org_url: str, token: str) -> AzureDevOpsService:
-    """Construct an AzureDevOpsService for the configured instance."""
-    return AzureDevOpsService(org=org_url, pat=token)
-
-
-@pytest.fixture(scope="session")
-def org(svc: AzureDevOpsService) -> Organization:
-    """Return the Organisation from the service."""
-    return svc.org
-
-
-@pytest.fixture(scope="session")
-def proj(org: Organization, project_name: str) -> Project:
-    """Return the configured Project, skipping the suite if not found."""
-    result = org.get_project(project_name)
-    if result is None:
-        pytest.skip(f"Project {project_name!r} not found in ADO instance")
-    return result
-
-
-@pytest.fixture(scope="session")
-def repo(proj: Project) -> Repository | None:
-    """Return the first repository in the project, or None."""
-    repos = proj.repos.list_repositories()
-    return repos[0] if repos else None
 
 
 @pytest.fixture(scope="session")

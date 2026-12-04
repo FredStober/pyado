@@ -92,12 +92,12 @@ class Team:
 
     @property
     def project(self) -> "Project":
-        """Project this team belongs to — zero-cost."""
+        """Project this team belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this team belongs to — zero-cost."""
+        """Organisation this team belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

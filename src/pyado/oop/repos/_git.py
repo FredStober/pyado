@@ -146,7 +146,7 @@ def create_ref_update_from_sha(
     Returns:
         GitPushRefUpdate with *sha* as ``old_object_id``.
     """
-    del repository_api_call  # not needed — SHA is supplied by the caller
+    del repository_api_call  # not needed - SHA is supplied by the caller
     return GitPushRefUpdate(name=_full_ref(branch), old_object_id=sha)
 
 

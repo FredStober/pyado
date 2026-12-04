@@ -110,17 +110,17 @@ class Commit:
 
     @property
     def repo(self) -> "Repository":
-        """Repository this commit belongs to — zero-cost."""
+        """Repository this commit belongs to - zero-cost."""
         return self._repo
 
     @property
     def project(self) -> "Project":
-        """Project this commit belongs to — zero-cost."""
+        """Project this commit belongs to - zero-cost."""
         return self._repo.project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this commit belongs to — zero-cost."""
+        """Organisation this commit belongs to - zero-cost."""
         return self._repo.org
 
     # ------------------------------------------------------------------

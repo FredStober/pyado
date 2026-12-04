@@ -2,9 +2,9 @@
 
 pyado provides two layers:
 
-- **OOP API** (`pyado.oop`) — object-oriented resource wrappers; the
+- **OOP API** (`pyado.oop`) - object-oriented resource wrappers; the
   recommended entry point for most applications.
-- **Raw API** (`pyado.raw`) — one thin HTTP wrapper per ADO endpoint; useful
+- **Raw API** (`pyado.raw`) - one thin HTTP wrapper per ADO endpoint; useful
   for advanced use-cases or scripting without the OOP layer.
 
 **See also:**

@@ -16,7 +16,7 @@ requirement, it is worth a look.
 
 **Where it shows its auto-generated origins:**
 
-- Models are largely untyped — fields are annotated as `object`, so IDEs
+- Models are largely untyped - fields are annotated as `object`, so IDEs
   cannot offer meaningful completion or catch mistakes at write time.
 - Optional fields are not always distinguished from required ones in the
   type signatures, so you only discover missing required values at runtime.
@@ -32,7 +32,7 @@ requirement, it is worth a look.
 - Error messages surface the raw ADO JSON error body rather than extracting
   the human-readable `message` field.
 
-These are not criticisms of the team — they are inherent trade-offs of
+These are not criticisms of the team - they are inherent trade-offs of
 generating a client from a large, heterogeneous API spec. The generated
 client is a faithful reflection of the API; it just leaves more work for
 the caller.
@@ -65,7 +65,7 @@ design.
 
 **What pyado focuses on:**
 
-- Every function returns a [Pydantic] model — fields are typed, optional
+- Every function returns a [Pydantic] model - fields are typed, optional
   fields are marked `... | None`, and bad inputs are caught at construction
   time with a readable validation error, before any HTTP request is issued.
   IDE completion, `mypy`, and `ty` work on every field.
@@ -73,7 +73,7 @@ design.
   one place; callers never touch them. The underlying `requests.Session` is
   LRU-cached per token, so the connection pool is shared across all calls
   made with the same PAT without any extra ceremony.
-- Paginated endpoints are plain Python generators — iterate with a `for`
+- Paginated endpoints are plain Python generators - iterate with a `for`
   loop and pagination happens automatically. You never manage `$skip`,
   `$top`, or continuation tokens.
 - A two-layer architecture (`raw` for one-function-per-endpoint, `oop` for
@@ -85,7 +85,7 @@ design.
 - Git pushes handle the optimistic-concurrency SHA handshake automatically
   (or expose `ZERO_SHA` and `make_ref_update` for callers who need control).
 - Tags on work items are exposed as Python lists with case-insensitive
-  deduplication matching ADO's normalisation — add and remove tags without
+  deduplication matching ADO's normalisation - add and remove tags without
   ever seeing the semicolon-separated wire format.
 
 **Honest limitations:**
@@ -104,17 +104,17 @@ design.
 
 | | `azure-devops` | raw `requests` | pyado |
 |---|:---:|:---:|:---:|
-| Official Microsoft support | ✓ | — | — |
+| Official Microsoft support | ✓ | - | - |
 | Full API coverage | ✓ | ✓ | partial |
-| Typed return values | — | — | ✓ |
-| IDE completion on models | — | — | ✓ |
-| Automatic pagination | partial | — | ✓ |
-| Auth handled for you | ✓ | — | ✓ |
-| JSON Patch abstracted away | ✓ | — | ✓ |
-| Optimistic concurrency for git | — | — | ✓ |
-| OOP resource hierarchy | — | — | ✓ |
-| Python 3.11 type annotations | — | — | ✓ |
-| mypy / ty strict mode compatible | — | — | ✓ |
+| Typed return values | - | - | ✓ |
+| IDE completion on models | - | - | ✓ |
+| Automatic pagination | partial | - | ✓ |
+| Auth handled for you | ✓ | - | ✓ |
+| JSON Patch abstracted away | ✓ | - | ✓ |
+| Optimistic concurrency for git | - | - | ✓ |
+| OOP resource hierarchy | - | - | ✓ |
+| Python 3.11 type annotations | - | - | ✓ |
+| mypy / ty strict mode compatible | - | - | ✓ |
 
 [azure-devops-pkg]: https://pypi.org/project/azure-devops/
 [pydantic]: https://docs.pydantic.dev/

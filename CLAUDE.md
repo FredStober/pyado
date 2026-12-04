@@ -35,21 +35,21 @@ uv run --group docs sphinx-build docs docs/_build/html
 
 ## Architecture
 
-pyado wraps the Azure DevOps REST API with two complementary layers, both re-exported from `pyado` so callers only need `import pyado`:
+pyado wraps the Azure DevOps REST API with two complementary layers, both re-exported from `pyado` (classes and many functions) so callers only need `import pyado`:
 
 ### `raw/` — one function per ADO endpoint
 
 - Each function accepts an `ApiCall` (credential + URL) as its first argument and returns a Pydantic model — never a raw dict.
 - Functions accept **fully-built Pydantic request models** and return Pydantic response models. No dict construction, no dict returns.
 - `raw/_core.py` defines `ApiCall`, shared primitives, and the HTTP machinery (session caching, retry, error extraction, content-type negotiation).
-- All public symbols (not the functions) are re-exported through `raw/__init__.py` and `pyado/__init__.py`.
+- Public symbols are re-exported through `raw/__init__.py` and `pyado/__init__.py` (see `next.md` section 4 for the open question on which functions are re-exported).
 
 ### `oop/` — resource objects (preview layer)
 
-- **Not** re-exported from `pyado` — import via `from pyado.oop import AzureDevOpsService` or `pyado.AzureDevOpsService`.
+- Every public class is re-exported from `pyado` (`pyado.AzureDevOpsService`) and from `pyado.oop`.
 - Public classes: `AzureDevOpsService`, `Organization`, `Project`, `Repository`, `PullRequest`, `WorkItem`, `Build`, `Pipeline`, `VariableGroup`, `Team`, `Iteration`, `Area`, `Commit`.
-- Hierarchy: `AzureDevOpsService → Organization → Project → Repository / WorkItem / Build / Pipeline / VariableGroup / Team`. Pull requests live under `Repository`.
-- Private helpers (`oop/_build.py`, `oop/_git.py`, `oop/_pull_request.py`, `oop/_variable_group.py`, `oop/_work_item.py`) take primitive arguments, construct Pydantic request models, and call `raw/` functions to interact with the API. All API interaction flows through `raw/`.
+- Hierarchy: `AzureDevOpsService → Organization → Project`, whose section objects `Project.repos` (`ProjectRepos`), `Project.boards` (`ProjectBoards`), `Project.pipelines` (`ProjectPipelines`) and `Project.settings` (`ProjectSettings`) hand out `Repository`, `WorkItem`, `Build`, `Pipeline`, `VariableGroup`, `Team`, etc. Pull requests live under `Repository`.
+- Private helpers (`oop/pipelines/_build.py`, `oop/repos/_git.py`, `oop/repos/_pull_request.py`, `oop/pipelines/_variable_group.py`, `oop/boards/_work_item.py`) take primitive arguments, construct Pydantic request models, and call `raw/` functions to interact with the API. All API interaction flows through `raw/`.
 - Object properties (`.id`, `.name`, `.info`, `.status`, etc.) are cached on first access; call `.refresh()` to invalidate the cache.
 
 ### Test layout
@@ -80,9 +80,9 @@ verifies that every public OOP class is referenced in at least one integration t
 
 ### Adding new functionality
 
-1. Add the HTTP wrapper + Pydantic models to the relevant `raw/<domain>.py`.
+1. Add the HTTP wrapper + Pydantic models to the relevant `raw/<area>/<domain>.py`.
 2. Export new public symbols from `raw/__init__.py` and `pyado/__init__.py`.
-3. If the endpoint needs payload construction, pagination, or multi-step logic, add a helper in the matching `oop/_<domain>.py` and a method on the relevant OOP class.
+3. If the endpoint needs payload construction, pagination, or multi-step logic, add a helper in the matching `oop/<area>/_<domain>.py` and a method on the relevant OOP class.
 4. Unit tests in `tests/raw/` or `tests/oop/` must keep coverage at 100% — run `uv run pytest tests/` to verify.
 5. Update `docs/usage.md` for any user-facing additions.
 
@@ -115,5 +115,5 @@ Public symbols in `pyado/__init__.py`, `pyado/raw/__init__.py`, and `pyado/oop/_
 
 - `ApiCall` is immutable; construct once and reuse — the underlying `requests.Session` is LRU-cached on the access token, so recreating `ApiCall` on every call defeats connection pooling.
 - Multi-field request models are public (no `_` prefix); single-field internal wrappers may be private.
-- `oop/_pull_request._full_ref` normalises short branch names (`"main"`) to full refs (`"refs/heads/main"`) — ADO ref mutation APIs require the full form.
+- `oop/repos/_git._full_ref` normalises short branch names (`"main"`) to full refs (`"refs/heads/main"`) — ADO ref mutation APIs require the full form.
 - Work item mutations use JSON Patch (RFC 6902) — ADO constraint, not a pyado choice.

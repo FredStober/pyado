@@ -61,10 +61,10 @@ def test_project_read(proj: Project) -> None:
     approvals = proj.pipelines.list_approvals(PipelineApprovalStatus.PENDING)
     if approvals:
         approval_id = str(approvals[0].id)
-        proj.pipelines.approve(approval_id, comment="oop-smoke")
+        proj.pipelines.approve(approval_id, comment="pyado-it")
         if len(approvals) >= 2:
             reject_id = str(approvals[1].id)
-            proj.pipelines.reject(reject_id, comment="oop-smoke")
+            proj.pipelines.reject(reject_id, comment="pyado-it")
 
 
 def test_project_active_prs(proj: Project) -> None:

@@ -41,7 +41,7 @@ def _to_pascal(name: str) -> str:
     """Normalise an ADO action name to PascalCase.
 
     Action names are already PascalCase in most namespaces (git, build).
-    The project namespace uses UPPER_SNAKE_CASE — this function converts
+    The project namespace uses UPPER_SNAKE_CASE - this function converts
     those to PascalCase so all namespaces share one consistent convention.
 
     Args:
@@ -232,9 +232,9 @@ def post_namespace_acl(
 
     Writes via two API paths to ensure both correctness and enforcement:
 
-    1. ``accesscontrollists`` (bulk replace) — atomically replaces the entire
+    1. ``accesscontrollists`` (bulk replace) - atomically replaces the entire
        ACL at the token, removing stale ACEs and setting ``inheritPermissions``.
-    2. ``accesscontrolentries`` (per-ACE update) — re-writes each ACE through
+    2. ``accesscontrolentries`` (per-ACE update) - re-writes each ACE through
        the per-entry endpoint, which triggers ADO's enforcement-cache
        invalidation.  The ``accesscontrollists`` endpoint alone does not
        trigger this invalidation, causing permissions to appear as "Not set"
@@ -244,7 +244,7 @@ def post_namespace_acl(
         org_api: Organisation-scoped ApiCall.
         namespace_id: Security namespace GUID.
         token: ADO security token string.
-        aces: Complete desired ACE list — any ACE not listed is removed.
+        aces: Complete desired ACE list - any ACE not listed is removed.
         inherit_permissions: Whether child tokens inherit from this token.
     """
     org_api.post(

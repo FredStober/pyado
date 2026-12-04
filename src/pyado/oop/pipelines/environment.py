@@ -95,12 +95,12 @@ class Environment:
 
     @property
     def project(self) -> "Project":
-        """Project this environment belongs to — zero-cost."""
+        """Project this environment belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this environment belongs to — zero-cost."""
+        """Organisation this environment belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

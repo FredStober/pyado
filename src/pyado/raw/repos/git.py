@@ -326,7 +326,7 @@ class GitCommitSearchCriteria(AdoBaseModel):
             reachable from ``compare_version`` but not from ``item_version``
             (equivalent to ``git log item_version..compare_version``). An
             empty result means every commit reachable from ``compare_version``
-            is also reachable from ``item_version`` — i.e.
+            is also reachable from ``item_version`` - i.e.
             ``compare_version`` is an ancestor of (or equal to)
             ``item_version``.
         compare_version_type: Version type for ``compare_version`` (e.g.
@@ -425,7 +425,7 @@ class GitPushRefUpdate(AdoBaseModel):
     Each entry tells ADO which branch (or tag) to advance and from which
     commit it is currently expected to point.  A single push can carry
     multiple entries, allowing several refs to be updated atomically in one
-    API call — mirroring native Git push semantics
+    API call - mirroring native Git push semantics
     (e.g. ``git push origin main feature/foo``).
 
     Attributes:
@@ -452,9 +452,9 @@ class GitPushRequest(AdoBaseModel):
 
     A push bundles two things together:
 
-    * **ref_updates** — which branch/tag pointers to move.  More than one
+    * **ref_updates** - which branch/tag pointers to move.  More than one
       entry is allowed; all updates land atomically in a single push event.
-    * **commits** — the new commit objects to create.  The same commit(s)
+    * **commits** - the new commit objects to create.  The same commit(s)
       are applied to every ref listed in *ref_updates*.
 
     Attributes:
@@ -559,7 +559,7 @@ def get_repository_item(
 ) -> "GitItem | None":
     """Return item metadata for a single file, or None if it does not exist.
 
-    Fetches only metadata (object ID, path, type) — no file content.  This
+    Fetches only metadata (object ID, path, type) - no file content.  This
     makes it cheap enough to use for existence checks.
 
     Args:
@@ -573,7 +573,7 @@ def get_repository_item(
             reference (audit trails, diffing); use ``BRANCH`` when the
             latest content is acceptable and mutability is not a concern;
             use ``TAG`` when resolving by tag name (note: lightweight tags
-            are mutable — callers requiring true immutability should
+            are mutable - callers requiring true immutability should
             resolve the tag to a commit SHA first and use ``COMMIT``).
 
     Returns:
@@ -856,8 +856,10 @@ class AccessControlList(AdoBaseModel):
     """An access control list for a git security token."""
 
     token: str
-    inheritance_deny: int = 0
-    entries: dict[str, AccessControlEntry] = Field(default_factory=dict)
+    inherit_permissions: bool = Field(default=True, alias="inheritPermissions")
+    entries: dict[str, AccessControlEntry] = Field(
+        default_factory=dict, alias="acesDictionary"
+    )
 
 
 class _AccessControlListResults(AdoBaseModel):

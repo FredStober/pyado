@@ -1,11 +1,11 @@
-"""AzureDevOpsService — factory, auth holder, and central object cache."""
+"""AzureDevOpsService - factory, auth holder, and central object cache."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
 import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, TypeVar, cast
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
 
@@ -73,7 +73,7 @@ class _OopApi:
     """Package-internal proxy for AzureDevOpsService internals.
 
     Obtained via :attr:`AzureDevOpsService.oop_api`.  Not part of the public
-    pyado interface — intended for use by sibling OOP classes only.
+    pyado interface - intended for use by sibling OOP classes only.
 
     Attributes:
         org_name: Organisation name (e.g. ``"myorg"``).
@@ -196,7 +196,7 @@ class AzureDevOpsService:
     """Entry point and central object cache for the pyado OOP API.
 
     **ADO concept:** this class does not model a single ADO resource; it
-    represents the *authenticated connection to an organisation* — the root
+    represents the *authenticated connection to an organisation* - the root
     of the hierarchy ``org → project → (build | pipeline | repo | …)``.
 
     **Why it exists:** the raw layer is stateless (every function takes an
@@ -207,13 +207,13 @@ class AzureDevOpsService:
     2. Build correctly-scoped ``ApiCall`` objects (org, project, team) so
        callers never construct URLs.
     3. Maintain a URL-keyed object cache so that resource objects reached
-       through different paths are the *same Python object* — ``build.project
+       through different paths are the *same Python object* - ``build.project
        is wi.project`` is guaranteed when both belong to the same ADO project.
        This prevents duplicate API calls and makes identity comparisons safe.
 
     Holds credentials and resolves authentication from explicit arguments or
     environment variables. Acts as a factory and shared object cache so that
-    resource objects obtained through different paths share identity — for
+    resource objects obtained through different paths share identity - for
     example, ``build.project is wi.project`` is guaranteed when both belong to
     the same ADO project.
 
@@ -344,7 +344,7 @@ class AzureDevOpsService:
 
     @property
     def org(self) -> Organization:
-        """Organisation singleton — always the same object per service instance."""
+        """Organisation singleton - always the same object per service instance."""
         if self._org_view is None:
             self._org_view = Organization(self)
         return self._org_view
@@ -356,7 +356,7 @@ class AzureDevOpsService:
 
     @property
     def oop_api(self) -> _OopApi:
-        """Package-internal proxy — for use by sibling OOP classes only.
+        """Package-internal proxy - for use by sibling OOP classes only.
 
         Returns:
             _OopApi proxy that exposes service internals to the OOP layer
@@ -368,6 +368,24 @@ class AzureDevOpsService:
     # Public methods
     # ------------------------------------------------------------------
 
+    def _project_for_url_name(self, quoted_name: str) -> Project:
+        """Return the cached Project for a project name taken from a URL.
+
+        URLs carry the name percent-encoded (``My%20Proj``).  The project is
+        looked up in (and added to) the same cache as
+        :meth:`Organization.get_project`, so objects from two URLs of one
+        project share a single :class:`Project`, without an extra API call.
+
+        Args:
+            quoted_name: Project path segment of an ADO URL.
+
+        Returns:
+            The cached (lazily loaded) Project.
+        """
+        name = unquote(quoted_name)
+        cache_key = str(self.oop_api.make_project_api_call(name).url)
+        return self.oop_api.get_or_cache(cache_key, lambda: Project(self, name))
+
     def get_pull_request_by_url(
         self,
         url: str,
@@ -377,14 +395,14 @@ class AzureDevOpsService:
 
         Accepts two calling conventions:
 
-        * **PR URL** — pass the full pull request web URL and omit
+        * **PR URL** - pass the full pull request web URL and omit
           *pull_request_id*::
 
               svc.get_pull_request_by_url(
                   "https://dev.azure.com/org/MyProject/_git/myrepo/pullrequest/42"
               )
 
-        * **Repo URL + ID** — pass the repository web URL and supply
+        * **Repo URL + ID** - pass the repository web URL and supply
           *pull_request_id* separately::
 
               svc.get_pull_request_by_url(
@@ -434,7 +452,7 @@ class AzureDevOpsService:
                 )
                 raise ValueError(err_msg)
             pr_id = int(pr_id_str)
-        project = Project(self, project_name)
+        project = self._project_for_url_name(project_name)
         repo = project.repos.get_repository(repo_name)
         return repo.get_pull_request(pr_id)
 
@@ -448,7 +466,7 @@ class AzureDevOpsService:
             )
 
         Args:
-            url: Full ADO repository URL (may also be a pull request URL —
+            url: Full ADO repository URL (may also be a pull request URL -
                 the pull request segment is ignored).
 
         Returns:
@@ -466,7 +484,7 @@ class AzureDevOpsService:
         if git_segment.lower() != "_git":
             err_msg = f"Cannot parse ADO repository URL: {url!r}"
             raise ValueError(err_msg)
-        project = Project(self, project_name)
+        project = self._project_for_url_name(project_name)
         return project.repos.get_repository(repo_name)
 
     def get_work_item_by_url(
@@ -478,13 +496,13 @@ class AzureDevOpsService:
 
         Accepts two calling conventions:
 
-        * **Work item URL** — pass the full work item edit URL::
+        * **Work item URL** - pass the full work item edit URL::
 
               svc.get_work_item_by_url(
                   "https://dev.azure.com/org/MyProject/_workitems/edit/42"
               )
 
-        * **Project URL + ID** — pass any project-scoped ADO URL and supply
+        * **Project URL + ID** - pass any project-scoped ADO URL and supply
           *work_item_id* separately::
 
               svc.get_work_item_by_url(
@@ -527,7 +545,7 @@ class AzureDevOpsService:
                 )
                 raise ValueError(err_msg)
             wi_id = int(wi_id_str)
-        project = Project(self, project_name)
+        project = self._project_for_url_name(project_name)
         return project.boards.get_work_item(wi_id)
 
     def get_build_by_url(
@@ -539,14 +557,14 @@ class AzureDevOpsService:
 
         Accepts two calling conventions:
 
-        * **Build results URL** — pass the full build results URL (the build
+        * **Build results URL** - pass the full build results URL (the build
           ID is read from the ``buildId`` query parameter)::
 
               svc.get_build_by_url(
                   "https://dev.azure.com/org/MyProject/_build/results?buildId=42"
               )
 
-        * **Project URL + ID** — pass any project-scoped ADO URL and supply
+        * **Project URL + ID** - pass any project-scoped ADO URL and supply
           *build_id* separately::
 
               svc.get_build_by_url(
@@ -584,7 +602,7 @@ class AzureDevOpsService:
                 )
                 raise ValueError(err_msg)
             resolved_build_id = int(build_id_values[0])
-        project = Project(self, project_name)
+        project = self._project_for_url_name(project_name)
         return project.pipelines.get_build(resolved_build_id)
 
     def refresh(self) -> None:

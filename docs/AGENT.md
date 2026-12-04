@@ -1,4 +1,4 @@
-# pyado — Agent Reference
+# pyado - Agent Reference
 
 Reference for the pyado package, **generated from the code** by
 `scripts/gen_agent_md.py` (do not edit `docs/AGENT.md` by hand; edit the
@@ -13,7 +13,7 @@ were checked against the code when this file was generated.
 
 `pyado` provides two layers over the Azure DevOps REST API:
 
-1. **OOP layer** (`pyado.oop`) — resource objects with methods; the recommended
+1. **OOP layer** (`pyado.oop`) - resource objects with methods; the recommended
    entry point.  The hierarchy is
    `AzureDevOpsService -> Organization -> Project`, and a project exposes five
    **section objects**: `project.repos` (repositories, pull requests, branches,
@@ -22,7 +22,7 @@ were checked against the code when this file was generated.
    queues, releases, library), `project.search` and `project.settings`.  Pull
    requests live under `Repository`.  Properties are cached on first access;
    call `.refresh()` to drop the cache.
-2. **Raw layer** (`pyado.raw`) — one typed function per ADO endpoint.  Each takes
+2. **Raw layer** (`pyado.raw`) - one typed function per ADO endpoint.  Each takes
    an `ApiCall` first and returns a Pydantic model (never a dict); request
    bodies are Pydantic models too.  The OOP classes are built on it.
 
@@ -108,7 +108,7 @@ An agent within an agent pool.
 | `.id` | `int` | Numeric agent ID. |
 | `.name` | `str` | Agent name. |
 | `.status` | `str \| None` | Current agent status string (e.g. `"online"`, `"offline"`). |
-| `.pool` | `AgentPool` | AgentPool this agent belongs to — zero-cost. |
+| `.pool` | `AgentPool` | AgentPool this agent belongs to - zero-cost. |
 
 ### AgentPool
 
@@ -120,7 +120,7 @@ An Azure DevOps agent pool.
 | `.id` | `int` | Numeric pool ID. |
 | `.name` | `str` | Pool name (e.g. `"Default"`, `"Azure Pipelines"`). |
 | `.is_hosted` | `bool` | `True` for Microsoft-hosted pools, `False` for self-hosted. |
-| `.org` | `Organization` | Organisation this pool belongs to — zero-cost. |
+| `.org` | `Organization` | Organisation this pool belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -138,8 +138,8 @@ A project-scoped agent queue.
 | `.id` | `int` | Numeric queue ID. |
 | `.name` | `str` | Queue name (e.g. `"Default"`). |
 | `.pool_id` | `int \| None` | ID of the agent pool backing this queue, or None if not available. |
-| `.project` | `Project` | Project this queue belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this queue belongs to — zero-cost. |
+| `.project` | `Project` | Project this queue belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this queue belongs to - zero-cost. |
 
 ### Area
 
@@ -152,8 +152,8 @@ An Azure DevOps area classification node.
 | `.name` | `str` | Node name (e.g. `"Team A"`). |
 | `.path` | `str \| None` | Full path as returned by the API (e.g. `"\\\\Proj\\\\Team A"`). |
 | `.children` | `list[Area]` | Child area nodes embedded in the API response. |
-| `.project` | `Project` | Project this area belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this area belongs to — zero-cost. |
+| `.project` | `Project` | Project this area belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this area belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -168,9 +168,9 @@ Entry point and central object cache for the pyado OOP API.
 
 | Property | Type | Description |
 |---|---|---|
-| `.org` | `Organization` | Organisation singleton — always the same object per service instance. |
+| `.org` | `Organization` | Organisation singleton - always the same object per service instance. |
 | `.api_call` | `ApiCall` | Organisation-level API call for direct use with pyado.raw functions. |
-| `.oop_api` | `_OopApi` | Package-internal proxy — for use by sibling OOP classes only. |
+| `.oop_api` | `_OopApi` | Package-internal proxy - for use by sibling OOP classes only. |
 
 | Method | Description |
 |---|---|
@@ -191,7 +191,7 @@ A git branch in an Azure DevOps repository.
 | `.full_name` | `str` | Full ref name (e.g. `"refs/heads/main"`). |
 | `.commit_id` | `str` | Current HEAD commit SHA of the branch. |
 | `.creator` | `str \| None` | Display name of the branch creator, or `None` if ADO omits it. |
-| `.repo` | `Repository` | Repository this branch belongs to — zero-cost. |
+| `.repo` | `Repository` | Repository this branch belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -217,9 +217,9 @@ An Azure DevOps build resource.
 | `.requested_by` | `str` | Display name of the identity that queued the build. |
 | `.requested_for` | `str \| None` | Display name of the identity the build was requested for, or `None`. |
 | `.api_call` | `ApiCall` | Build-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this build belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this build belongs to — zero-cost. |
-| `.pipeline` | `Pipeline` | Pipeline definition that produced this build — zero-cost. |
+| `.project` | `Project` | Project this build belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this build belongs to - zero-cost. |
+| `.pipeline` | `Pipeline` | Pipeline definition that produced this build - zero-cost. |
 | `.pipeline_run` | `PipelineRun` | The Pipelines v2 view of this build run. |
 | `.deleted` | `bool` | Whether the build was deleted (re-read after `delete`). |
 
@@ -290,7 +290,7 @@ The coverage of one build, as the API returns it.
 
 | Property | Type | Description |
 |---|---|---|
-| `.build` | `Build` | The build this coverage belongs to — zero-cost. |
+| `.build` | `Build` | The build this coverage belongs to - zero-cost. |
 | `.flavor` | `str` | Build flavor (configuration); empty when none was given. |
 | `.platform` | `str` | Build platform; empty when none was given. |
 | `.status` | `str \| None` | Summary status: `completed` while running, `finalized` after. |
@@ -316,9 +316,9 @@ An Azure DevOps git commit.
 | `.committer_name` | `str \| None` | Name of the committer, or `None` if not present in the API response. |
 | `.committer_email` | `str \| None` | Email of the committer, or `None` if not present in the API response. |
 | `.committer_date` | `datetime \| None` | UTC datetime the commit was applied, or `None`. |
-| `.repo` | `Repository` | Repository this commit belongs to — zero-cost. |
-| `.project` | `Project` | Project this commit belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this commit belongs to — zero-cost. |
+| `.repo` | `Repository` | Repository this commit belongs to - zero-cost. |
+| `.project` | `Project` | Project this commit belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this commit belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -335,14 +335,14 @@ An ADO team dashboard.
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `UUID` | Dashboard UUID — always known, no API call. |
+| `.id` | `UUID` | Dashboard UUID - always known, no API call. |
 | `.name` | `str` | Dashboard name. |
-| `.widgets` | `list[WidgetInfo]` | Widget list — populated only after a full detail fetch. |
+| `.widgets` | `list[WidgetInfo]` | Widget list - populated only after a full detail fetch. |
 | `.info` | `DashboardInfo` | Full dashboard data as returned by the API. |
 | `.api_call` | `ApiCall` | Dashboard-level API call for direct use with pyado.raw functions. |
-| `.team` | `Team` | Team this dashboard belongs to — zero-cost. |
-| `.project` | `Project` | Project this dashboard belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this dashboard belongs to — zero-cost. |
+| `.team` | `Team` | Team this dashboard belongs to - zero-cost. |
+| `.project` | `Project` | Project this dashboard belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this dashboard belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -375,8 +375,8 @@ An Azure DevOps pipeline environment.
 | `.name` | `str` | Environment name (e.g. `"production"`). |
 | `.description` | `str` | Environment description. |
 | `.api_call` | `ApiCall` | Environment-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this environment belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this environment belongs to — zero-cost. |
+| `.project` | `Project` | Project this environment belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this environment belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -400,8 +400,8 @@ An Azure DevOps iteration classification node.
 | `.start_date` | `date \| None` | Iteration start date, or `None` if not set. |
 | `.finish_date` | `date \| None` | Iteration finish (end) date, or `None` if not set. |
 | `.children` | `list[Iteration]` | Child iteration nodes embedded in the API response. |
-| `.project` | `Project` | Project this iteration belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this iteration belongs to — zero-cost. |
+| `.project` | `Project` | Project this iteration belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this iteration belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -498,12 +498,12 @@ An Azure DevOps pipeline resource (Pipelines v2).
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `int` | Numeric pipeline ID — always known, no API call. |
-| `.name` | `str` | Pipeline name — always known, no API call. |
+| `.id` | `int` | Numeric pipeline ID - always known, no API call. |
+| `.name` | `str` | Pipeline name - always known, no API call. |
 | `.info` | `PipelineInfo` | Full pipeline data (lazy-fetched on first access if not supplied). |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this pipeline belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this pipeline belongs to — zero-cost. |
+| `.project` | `Project` | Project this pipeline belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this pipeline belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -545,9 +545,9 @@ A single Pipelines v2 run.
 | `.id` | `int` | Numeric run ID. |
 | `.status` | `PipelineRunState` | Current run state (e.g. `"inProgress"`, `"completed"`). |
 | `.result` | `PipelineRunResult \| None` | Run result once completed (e.g. `"succeeded"`, `"failed"`). |
-| `.pipeline` | `Pipeline` | Pipeline this run belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this run belongs to — zero-cost. |
-| `.project` | `Project` | Project this run belongs to — zero-cost. |
+| `.pipeline` | `Pipeline` | Pipeline this run belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this run belongs to - zero-cost. |
+| `.project` | `Project` | Project this run belongs to - zero-cost. |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw pipeline functions. |
 
 | Method | Description |
@@ -563,7 +563,7 @@ An ADO branch policy configuration.
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `int` | Numeric policy configuration ID — always known, no API call. |
+| `.id` | `int` | Numeric policy configuration ID - always known, no API call. |
 | `.type` | `PolicyType` | Policy type definition. |
 | `.is_enabled` | `bool` | Whether this policy configuration is enabled. |
 | `.is_blocking` | `bool` | Whether this policy blocks completion when violated. |
@@ -571,8 +571,8 @@ An ADO branch policy configuration.
 | `.created_by` | `PolicyCreatedBy \| None` | Identity reference of the creator. |
 | `.info` | `PolicyConfigurationInfo` | Full policy configuration data as returned by the API. |
 | `.api_call` | `ApiCall` | Policy-configuration-level API call for use with raw functions. |
-| `.project` | `Project` | Project this configuration belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this configuration belongs to — zero-cost. |
+| `.project` | `Project` | Project this configuration belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this configuration belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -586,11 +586,11 @@ An ADO work process template at organisation scope.
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `UUID` | Process template UUID — always known, no API call. |
+| `.id` | `UUID` | Process template UUID - always known, no API call. |
 | `.name` | `str` | Process template display name. |
 | `.description` | `str` | Process template description. |
 | `.info` | `ProcessDetail` | Full process data as returned by the API. |
-| `.org` | `Organization` | Organisation this process belongs to — zero-cost. |
+| `.org` | `Organization` | Organisation this process belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -619,16 +619,16 @@ An Azure DevOps project resource.
 
 | Property | Type | Description |
 |---|---|---|
-| `.name` | `str` | Project name — always known, no API call. |
+| `.name` | `str` | Project name - always known, no API call. |
 | `.id` | `UUID` | Project UUID (lazy-fetched if info was not supplied at construction). |
-| `.info` | `ProjectInfo` | Project data — lazy-fetched on first access if not given at construction. |
+| `.info` | `ProjectInfo` | Project data - lazy-fetched on first access if not given at construction. |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw functions. |
-| `.org` | `Organization` | Organisation this project belongs to — zero-cost. |
-| `.repos` | `ProjectRepos` | The Repos section — repositories, pull requests, branches, tags. |
-| `.boards` | `ProjectBoards` | The Boards section — work items, iterations, areas, teams. |
-| `.pipelines` | `ProjectPipelines` | The Pipelines section — builds, runs, approvals, environments, agents. |
+| `.org` | `Organization` | Organisation this project belongs to - zero-cost. |
+| `.repos` | `ProjectRepos` | The Repos section - repositories, pull requests, branches, tags. |
+| `.boards` | `ProjectBoards` | The Boards section - work items, iterations, areas, teams. |
+| `.pipelines` | `ProjectPipelines` | The Pipelines section - builds, runs, approvals, environments, agents. |
 | `.search` | `ProjectSearch` | Project-scoped search (code, work items, wiki, packages). |
-| `.settings` | `ProjectSettings` | The Settings section — project-level configuration. |
+| `.settings` | `ProjectSettings` | The Settings section - project-level configuration. |
 
 | Method | Description |
 |---|---|
@@ -818,10 +818,10 @@ An Azure DevOps pull request resource.
 | `.description` | `str \| None` | Pull request description body, or `None` if not set. |
 | `.created_by` | `str \| None` | Display name of the user who created the PR, or `None`. |
 | `.api_call` | `ApiCall` | PR-level API call for direct use with pyado.raw functions. |
-| `.repo` | `Repository` | Repository this pull request belongs to — zero-cost. |
+| `.repo` | `Repository` | Repository this pull request belongs to - zero-cost. |
 | `.web_url` | `str` | Browser URL of this pull request. |
-| `.project` | `Project` | Project this pull request belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this pull request belongs to — zero-cost. |
+| `.project` | `Project` | Project this pull request belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this pull request belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -890,8 +890,8 @@ An Azure DevOps Git repository resource.
 | `.default_branch` | `str \| None` | Default branch name (e.g. `"refs/heads/main"`), or `None` if unset. |
 | `.web_url` | `Annotated[HttpUrl, UrlConstraints(max_length=2048, allowed_schemes=['https'], host_required=None, default_host=None, default_port=None, default_path=None, preserve_empty_path=None)]` | Web URL of the repository in the ADO portal. |
 | `.api_call` | `ApiCall` | Repository-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this repository belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this repository belongs to — zero-cost. |
+| `.project` | `Project` | Project this repository belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this repository belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -973,8 +973,8 @@ An Azure DevOps secure file resource.
 | `.id` | `UUID` | UUID of the secure file. |
 | `.name` | `str` | Secure file name. |
 | `.api_call` | `ApiCall` | Secure-file-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this secure file belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this secure file belongs to — zero-cost. |
+| `.project` | `Project` | Project this secure file belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this secure file belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -987,7 +987,7 @@ An ADO service connection.
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `UUID` | Service endpoint UUID — always known, no API call. |
+| `.id` | `UUID` | Service endpoint UUID - always known, no API call. |
 | `.name` | `str` | Service endpoint name. |
 | `.type` | `str` | Service endpoint type (e.g. `"github"`, `"azurerm"`). |
 | `.url` | `str` | Service endpoint target URL. |
@@ -995,8 +995,8 @@ An ADO service connection.
 | `.is_shared` | `bool` | Whether the service endpoint is shared across projects. |
 | `.authorization_scheme` | `str \| None` | Authorization scheme (e.g. `"Token"`, `"UsernamePassword"`). |
 | `.info` | `ServiceEndpointInfo` | Full service endpoint data as returned by the API. |
-| `.project` | `Project` | Project this service endpoint belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this service endpoint belongs to — zero-cost. |
+| `.project` | `Project` | Project this service endpoint belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this service endpoint belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1015,7 +1015,7 @@ A git tag in an Azure DevOps repository.
 | `.name` | `str` | Short tag name (`refs/tags/` prefix stripped). |
 | `.full_name` | `str` | Full ref name (e.g. `"refs/tags/v1.0"`). |
 | `.commit_id` | `str` | Commit SHA the tag points at. |
-| `.repo` | `Repository` | Repository this tag belongs to — zero-cost. |
+| `.repo` | `Repository` | Repository this tag belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1029,13 +1029,13 @@ An ADO task group.
 
 | Property | Type | Description |
 |---|---|---|
-| `.id` | `UUID` | Task group UUID — always known, no API call. |
+| `.id` | `UUID` | Task group UUID - always known, no API call. |
 | `.name` | `str` | Task group name. |
 | `.description` | `str \| None` | Task group description. |
 | `.category` | `str \| None` | Task group category. |
 | `.info` | `TaskGroupInfo` | Full task group data as returned by the API. |
-| `.project` | `Project` | Project this task group belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this task group belongs to — zero-cost. |
+| `.project` | `Project` | Project this task group belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this task group belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1053,8 +1053,8 @@ An Azure DevOps team within a project.
 | `.id` | `str` | Team UUID string. |
 | `.name` | `str` | Team name. |
 | `.api_call` | `ApiCall` | Team-level API call for use with raw teamsettings functions. |
-| `.project` | `Project` | Project this team belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this team belongs to — zero-cost. |
+| `.project` | `Project` | Project this team belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this team belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1080,7 +1080,7 @@ One test result inside a `TestRun`.
 |---|---|---|
 | `.info` | `TestResultInfo` | The result data. |
 | `.id` | `int` | Result id, unique only within `run`. |
-| `.run` | `TestRun` | The run this result belongs to — zero-cost. |
+| `.run` | `TestRun` | The run this result belongs to - zero-cost. |
 | `.outcome` | `str \| None` | Outcome text, e.g. `Passed` or `Failed`. |
 | `.name` | `str \| None` | The test name shown in the Tests tab. |
 
@@ -1103,8 +1103,8 @@ One test run of a build (a row group of the build's **Tests** tab).
 | `.id` | `int` | Numeric run id. |
 | `.name` | `str` | Run name. |
 | `.is_deleted` | `bool` | Whether the run was deleted (the list still shows it, state `"255"`). |
-| `.build` | `Build` | The build this run belongs to — zero-cost. |
-| `.project` | `Project` | The project of the build — zero-cost. |
+| `.build` | `Build` | The build this run belongs to - zero-cost. |
+| `.project` | `Project` | The project of the build - zero-cost. |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw functions. |
 
 | Method | Description |
@@ -1166,8 +1166,8 @@ An Azure DevOps variable group resource.
 | `.name` | `str` | Variable group name. |
 | `.variables` | `dict[str, VariableInfo]` | Current variable mapping (name → VariableInfo). |
 | `.api_call` | `ApiCall` | Variable-group-level API call for direct use with pyado.raw functions. |
-| `.project` | `Project` | Project this variable group belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this variable group belongs to — zero-cost. |
+| `.project` | `Project` | Project this variable group belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this variable group belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1187,8 +1187,8 @@ An ADO project wiki.
 | `.name` | `str` | Wiki name. |
 | `.type` | `WikiType \| None` | Wiki type (`projectWiki` or `codeWiki`). |
 | `.info` | `WikiInfo` | Full wiki data as returned by the API. |
-| `.project` | `Project` | Project this wiki belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this wiki belongs to — zero-cost. |
+| `.project` | `Project` | Project this wiki belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this wiki belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1215,8 +1215,8 @@ An Azure DevOps work item resource.
 | `.iteration_path` | `str \| None` | Value of the `System.IterationPath` field, or `None` if absent. |
 | `.api_call` | `ApiCall` | Work-item-level API call for direct use with pyado.raw functions. |
 | `.web_url` | `str` | Browser URL of this work item. |
-| `.project` | `Project` | Project this work item belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this work item belongs to — zero-cost. |
+| `.project` | `Project` | Project this work item belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this work item belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -1273,8 +1273,8 @@ Metadata about an ADO work item type.
 | `.icon` | `WorkItemTypeIcon \| None` | Icon descriptor for this work item type. |
 | `.reference_name` | `str` | Fully-qualified reference name. |
 | `.info` | `WorkItemTypeInfo` | Full work item type data as returned by the API. |
-| `.project` | `Project` | Project this work item type belongs to — zero-cost. |
-| `.org` | `Organization` | Organisation this work item type belongs to — zero-cost. |
+| `.project` | `Project` | Project this work item type belongs to - zero-cost. |
+| `.org` | `Organization` | Organisation this work item type belongs to - zero-cost. |
 
 | Method | Description |
 |---|---|
@@ -3185,16 +3185,16 @@ code).  Gotchas 11 onwards are the measured timeline facts.
 11. **`issues` is replace-in-full on dynamic records, and `[]` does not clear.**
     Sending a non-empty `issues` list replaces the whole list while the
     record is `inProgress`.  Omitting the field preserves the issues, and
-    sending `issues=[]` is silently ignored (it does *not* clear them) — in
+    sending `issues=[]` is silently ignored (it does *not* clear them) - in
     particular on completed dynamic records and on native records.  To add a
     single issue without losing others, read the record's current `issues`,
     append, and PATCH the whole list.
 
-12. **`hub_name` is a plain string `"build"`** for YAML pipelines —
+12. **`hub_name` is a plain string `"build"`** for YAML pipelines -
     **lowercase**.  Use the value of `SYSTEM_HOSTTYPE` directly, or
     hard-code `"build"`.  Release Management pipelines use `"rm"`.
 
-13. **`plan_id` equals `timeline_id`** in standard YAML pipelines — they
+13. **`plan_id` equals `timeline_id`** in standard YAML pipelines - they
     share the same UUID.  Pass the value of `SYSTEM_PLANID` (or equivalently
     `SYSTEM_TIMELINEID`) for both constructor parameters.
 

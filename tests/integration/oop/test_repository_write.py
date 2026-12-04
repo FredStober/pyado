@@ -2,9 +2,12 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import datetime as dt
 import uuid
+from collections.abc import Generator
 
+from pyado.exceptions import AzureDevOpsError
 from pyado.oop import (
     AddFile,
     Project,
@@ -28,6 +31,40 @@ from pyado.raw import (
 from tests.integration.raw._support import _take, console
 
 
+@contextlib.contextmanager
+def _scratch_branch(repo: Repository, head_sha: str, prefix: str) -> Generator[str]:
+    """Create a throwaway branch at *head_sha* and delete it on exit.
+
+    Yields:
+        The branch name.
+    """
+    branch = f"pyado-it-{prefix}-{uuid.uuid4().hex[:8]}"
+    repo.create_branch(branch, head_sha)
+    try:
+        yield branch
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            tip = next(iter(repo.iter_commits(branch=branch, top=1)), None)
+            repo.delete_branch(branch, tip.sha if tip else head_sha)
+
+
+@contextlib.contextmanager
+def _scratch_work_item(proj: Project) -> Generator[WorkItem]:
+    """Create a throwaway work item and destroy it on exit.
+
+    Yields:
+        The new work item.
+    """
+    item = proj.boards.create_work_item(
+        "Task", {"System.Title": f"[pyado-it] scratch {uuid.uuid4().hex[:6]}"}
+    )
+    try:
+        yield item
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            item.delete(destroy=True)
+
+
 def _exercise_pr_write(
     repo: Repository,
     pr: PullRequest,
@@ -37,9 +74,9 @@ def _exercise_pr_write(
     """Exercise PullRequest write methods on an open PR."""
     del repo
     pr.update(description="Updated by OOP smoke test.")
-    pr.add_tag("oop-smoke")
+    pr.add_tag("pyado-it")
     pr.list_tags()
-    pr.remove_tag("oop-smoke")
+    pr.remove_tag("pyado-it")
 
     if thread:
         tid = thread.id
@@ -49,7 +86,7 @@ def _exercise_pr_write(
 
     pr.set_status(
         PullRequestStatusState.SUCCEEDED,
-        "oop-smoke-check",
+        "pyado-it-check",
         description="OOP smoke test status",
     )
     list(pr.iter_statuses())
@@ -74,7 +111,7 @@ def _exercise_pr_write(
     if pr_threads and pr_threads[0].id is not None:
         pr.get_thread(pr_threads[0].id)
 
-    pr.sync_tags({"oop-smoke-tag"})
+    pr.sync_tags({"pyado-it-tag"})
     pr.sync_tags(set())
 
     auto_complete_id = pr.info.created_by.id if pr.info.created_by else None
@@ -90,171 +127,153 @@ def _exercise_pr_write(
     pr.abandon()
 
 
-def _scenario_a_draft(
-    repo: Repository,
-    head_sha: str,
-    target: str,
-) -> None:
-    """Scenario A: Draft PR lifecycle — create, publish, retitle, abandon."""
-    branch_a = f"oop-smoke-draft-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch_a, head_sha)
-    push_a = repo.commit(
-        branch_a,
-        "oop-smoke: draft PR test",
-        [AddFile(f"/oop_smoke_draft_{uuid.uuid4().hex[:10]}.txt", "draft smoke\n")],
-    )
-    sha_a = push_a.commits[0].commit_id if (push_a and push_a.commits) else head_sha
-    pr_a = repo.create_pull_request(
-        f"[oop-smoke] draft PR {uuid.uuid4().hex[:6]}",
-        branch_a,
+@contextlib.contextmanager
+def _open_pr(
+    repo: Repository, branch: str, target: str, title: str
+) -> Generator[PullRequest | None]:
+    """Open a PR from *branch* and abandon it on exit if it is still active.
+
+    Yields:
+        The new pull request, or None if it could not be created.
+    """
+    pr = repo.create_pull_request(
+        f"[pyado-it] {title} {uuid.uuid4().hex[:6]}",
+        branch,
         target,
-        description="Draft lifecycle smoke test — safe to abandon.",
+        description="Created by the pyado integration tests - safe to abandon.",
     )
-    if pr_a is not None:
-        pr_a.update(is_draft=True)
-        pr_a.refresh()
-        _ = pr_a.info.is_draft
-        pr_a.update(title=f"[oop-smoke] draft PR updated {uuid.uuid4().hex[:6]}")
-        pr_a.update(is_draft=False)
-        pr_a.refresh()
-        _ = pr_a.info.is_draft
-        pr_a.abandon()
-    repo.delete_branch(branch_a, sha_a)
+    try:
+        yield pr
+    finally:
+        if pr is not None:
+            pr.refresh()
+            if pr.status == PullRequestStatus.ACTIVE:
+                with contextlib.suppress(AzureDevOpsError):
+                    pr.abandon()
 
 
-def _scenario_b_multi_iter(
-    repo: Repository,
-    head_sha: str,
-    target: str,
-) -> None:
-    """Scenario B: Push a second commit after PR creation; verify two iterations."""
-    branch_b = f"oop-smoke-iter-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch_b, head_sha)
-    push_b1 = repo.commit(
-        branch_b,
-        "oop-smoke: multi-iter iteration 1",
-        [AddFile(f"/oop_smoke_iter_{uuid.uuid4().hex[:10]}.txt", "iteration 1\n")],
-    )
-    sha_b = push_b1.commits[0].commit_id if (push_b1 and push_b1.commits) else head_sha
-    pr_b = repo.create_pull_request(
-        f"[oop-smoke] multi-iter PR {uuid.uuid4().hex[:6]}",
-        branch_b,
-        target,
-        description="Multi-iteration smoke test — safe to abandon.",
-    )
-    if pr_b is not None:
-        push_b2 = repo.commit(
-            branch_b,
-            "oop-smoke: multi-iter iteration 2",
-            [AddFile(f"/oop_smoke_iter2_{uuid.uuid4().hex[:10]}.txt", "iteration 2\n")],
+def _scenario_a_draft(repo: Repository, head_sha: str, target: str) -> None:
+    """Scenario A: Draft PR lifecycle - create, publish, retitle, abandon."""
+    with _scratch_branch(repo, head_sha, "draft") as branch:
+        repo.commit(
+            branch,
+            "pyado-it: draft PR test",
+            [AddFile(f"/pyado_it_draft_{uuid.uuid4().hex[:10]}.txt", "draft\n")],
         )
-        if push_b2 and push_b2.commits:
-            sha_b = push_b2.commits[0].commit_id
-        pr_b.refresh()
-        iterations_b = list(pr_b.iter_iterations())
-        if iterations_b and len(iterations_b) >= 2:
-            second_iter_id = sorted(it.id for it in iterations_b)[1]
-            pr_b.get_iteration_changes(second_iter_id)
-        pr_b.abandon()
-    repo.delete_branch(branch_b, sha_b)
+        with _open_pr(repo, branch, target, "draft PR") as pr_a:
+            if pr_a is not None:
+                pr_a.update(is_draft=True)
+                pr_a.refresh()
+                _ = pr_a.info.is_draft
+                pr_a.update(title=f"[pyado-it] draft PR updated {uuid.uuid4().hex[:6]}")
+                pr_a.update(is_draft=False)
+                pr_a.refresh()
+                _ = pr_a.info.is_draft
 
 
-def _scenario_c_anchored_thread(
-    repo: Repository,
-    head_sha: str,
-    target: str,
-) -> None:
+def _scenario_b_multi_iter(repo: Repository, head_sha: str, target: str) -> None:
+    """Scenario B: Push a second commit after PR creation; verify two iterations."""
+    with _scratch_branch(repo, head_sha, "iter") as branch:
+        repo.commit(
+            branch,
+            "pyado-it: multi-iter iteration 1",
+            [AddFile(f"/pyado_it_iter_{uuid.uuid4().hex[:10]}.txt", "iteration 1\n")],
+        )
+        with _open_pr(repo, branch, target, "multi-iter PR") as pr_b:
+            if pr_b is not None:
+                repo.commit(
+                    branch,
+                    "pyado-it: multi-iter iteration 2",
+                    [
+                        AddFile(
+                            f"/pyado_it_iter2_{uuid.uuid4().hex[:10]}.txt",
+                            "iteration 2\n",
+                        )
+                    ],
+                )
+                pr_b.refresh()
+                iterations_b = list(pr_b.iter_iterations())
+                if len(iterations_b) >= 2:
+                    second_iter_id = sorted(it.id for it in iterations_b)[1]
+                    pr_b.get_iteration_changes(second_iter_id)
+
+
+def _scenario_c_anchored_thread(repo: Repository, head_sha: str, target: str) -> None:
     """Scenario C: Add a review thread anchored to a specific file path."""
-    branch_c = f"oop-smoke-anchor-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch_c, head_sha)
-    anchor_file = f"/oop_smoke_anchor_{uuid.uuid4().hex[:10]}.txt"
-    push_c = repo.commit(
-        branch_c,
-        "oop-smoke: file-anchored thread test",
-        [AddFile(anchor_file, "line 1\nline 2\nline 3\n")],
-    )
-    sha_c = push_c.commits[0].commit_id if (push_c and push_c.commits) else head_sha
-    pr_c = repo.create_pull_request(
-        f"[oop-smoke] anchored thread PR {uuid.uuid4().hex[:6]}",
-        branch_c,
-        target,
-        description="File-anchored thread smoke test — safe to abandon.",
-    )
-    pr_c.add_thread("OOP smoke: file-anchored comment", file_path=anchor_file, line=1)
-    anchored_threads = list(pr_c.iter_threads())
-    file_thread = next(
-        (
-            thr
-            for thr in anchored_threads
-            if thr.thread_context and thr.thread_context.file_path
-        ),
-        None,
-    )
-    if file_thread and file_thread.id is not None:
-        pr_c.get_thread(file_thread.id)
-    pr_c.abandon()
-    repo.delete_branch(branch_c, sha_c)
+    with _scratch_branch(repo, head_sha, "anchor") as branch:
+        anchor_file = f"/pyado_it_anchor_{uuid.uuid4().hex[:10]}.txt"
+        repo.commit(
+            branch,
+            "pyado-it: file-anchored thread test",
+            [AddFile(anchor_file, "line 1\nline 2\nline 3\n")],
+        )
+        with _open_pr(repo, branch, target, "anchored thread PR") as pr_c:
+            if pr_c is None:
+                return
+            pr_c.add_thread(
+                "OOP test: file-anchored comment", file_path=anchor_file, line=1
+            )
+            file_thread = next(
+                (
+                    thr
+                    for thr in pr_c.iter_threads()
+                    if thr.thread_context and thr.thread_context.file_path
+                ),
+                None,
+            )
+            if file_thread and file_thread.id is not None:
+                pr_c.get_thread(file_thread.id)
 
 
 def test_write_branch_and_pr(
     proj: Project,
     repo: Repository | None,
-    existing_wi: WorkItem | None,
 ) -> None:
-    """Create a branch, commit, open a PR, exercise write methods, then abandon."""
+    """Create a branch, commit, open a PR, exercise write methods, then abandon.
+
+    The linked work item is created (and destroyed) by the test itself.
+    """
     if repo is None:
         return
-    del proj
     console.print("\n=== Repository + PullRequest (write) ===")
 
     if repo.default_branch is None:
         return
-
-    branch_name = f"oop-smoke-{uuid.uuid4().hex[:8]}"
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
         return
-
     head_sha = head_commits[0].sha
 
-    repo.create_branch(branch_name, head_sha)
-
-    unique_file = f"/oop_smoke_{uuid.uuid4().hex[:12]}.txt"
-    push_result = repo.commit(
-        branch_name,
-        "oop-smoke: add test file",
-        [
-            AddFile(
-                unique_file,
-                f"OOP smoke test\nTimestamp: {dt.datetime.now(dt.UTC).isoformat()}\n",
-            )
-        ],
-    )
-    new_sha = (
-        push_result.commits[0].commit_id
-        if (push_result and push_result.commits)
-        else head_sha
-    )
-    repo.make_ref_update(branch_name)
-
-    target = repo.default_branch.removeprefix("refs/heads/")
-    pr: PullRequest | None = repo.create_pull_request(
-        f"[oop-smoke] OOP smoke test PR {uuid.uuid4().hex[:6]}",
-        branch_name,
-        target,
-        description="Created by smoke_test_oop.py — safe to abandon.",
-    )
-    if pr is None:
-        repo.delete_branch(branch_name, new_sha)
-        return
-
-    thread = pr.add_thread("OOP smoke test thread — safe to delete.")
-    _exercise_pr_write(repo, pr, existing_wi, thread)
-
-    # Delete the test branch
-    ref_updates = repo.make_ref_update(branch_name)
-    if ref_updates:
-        repo.delete_branch(branch_name, new_sha)
+    with (
+        _scratch_branch(repo, head_sha, "pr") as branch_name,
+        _scratch_work_item(proj) as work_item,
+    ):
+        unique_file = f"/pyado_it_{uuid.uuid4().hex[:12]}.txt"
+        repo.commit(
+            branch_name,
+            "pyado-it: add test file",
+            [
+                AddFile(
+                    unique_file,
+                    f"OOP test\nTimestamp: {dt.datetime.now(dt.UTC).isoformat()}\n",
+                )
+            ],
+        )
+        target = repo.default_branch.removeprefix("refs/heads/")
+        pr: PullRequest | None = repo.create_pull_request(
+            f"[pyado-it] OOP test PR {uuid.uuid4().hex[:6]}",
+            branch_name,
+            target,
+            description="Created by the pyado integration tests - safe to abandon.",
+        )
+        if pr is None:
+            return
+        try:
+            thread = pr.add_thread("OOP test thread - safe to delete.")
+            _exercise_pr_write(repo, pr, work_item, thread)
+        finally:
+            with contextlib.suppress(AzureDevOpsError):
+                pr.abandon()
 
 
 def test_write_repo_extras(repo: Repository | None) -> None:
@@ -275,16 +294,19 @@ def test_write_repo_extras(repo: Repository | None) -> None:
         return
 
     head_sha = head_commits[0].sha
-    branch_name = f"oop-smoke-extras-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch_name, head_sha)
+    with _scratch_branch(repo, head_sha, "extras") as branch_name:
+        _exercise_repo_extras(repo, branch_name, head_sha)
 
+
+def _exercise_repo_extras(repo: Repository, branch_name: str, head_sha: str) -> None:
+    """Exercise push_commits, commit_file_*, and tag methods on *branch_name*."""
     # Push a file using push_commits
-    file_path = f"/oop_smoke_extras_{uuid.uuid4().hex[:10]}.txt"
+    file_path = f"/pyado_it_extras_{uuid.uuid4().hex[:10]}.txt"
     push_result = repo.push_commits(
         ref_updates=[make_ref_update(f"refs/heads/{branch_name}", head_sha)],
         commits=[
             GitPushCommit(
-                comment="oop-smoke: push_commits test",
+                comment="pyado-it: push_commits test",
                 changes=[
                     GitPushChange(
                         change_type="add",
@@ -302,18 +324,18 @@ def test_write_repo_extras(repo: Repository | None) -> None:
     )
 
     # A7 — commit_file_upsert (add then edit)
-    commit_file_path = f"/oop_smoke_cf_{uuid.uuid4().hex[:10]}.txt"
+    commit_file_path = f"/pyado_it_cf_{uuid.uuid4().hex[:10]}.txt"
     repo.commit_file_upsert(
         branch_name,
         commit_file_path,
         "smoke test\n",
-        "oop-smoke: commit_file_upsert add",
+        "pyado-it: commit_file_upsert add",
     )
     repo.commit_file_upsert(
         branch_name,
         commit_file_path,
         "smoke test edited\n",
-        "oop-smoke: commit_file_upsert edit",
+        "pyado-it: commit_file_upsert edit",
     )
     # update current_sha to include the commit_file commits
     latest = list(repo.iter_commits(branch=branch_name, top=1))
@@ -323,33 +345,36 @@ def test_write_repo_extras(repo: Repository | None) -> None:
     # Rename the file
     renamed_path = file_path.replace(".txt", "_renamed.txt")
     rename_result = repo.commit_file_rename(
-        branch_name, file_path, renamed_path, "oop-smoke: rename file"
+        branch_name, file_path, renamed_path, "pyado-it: rename file"
     )
     if rename_result and rename_result.commits:
         current_sha = rename_result.commits[0].commit_id
 
     # Delete the renamed file
     delete_result = repo.commit_file_delete(
-        branch_name, renamed_path, "oop-smoke: delete file"
+        branch_name, renamed_path, "pyado-it: delete file"
     )
     if delete_result and delete_result.commits:
         current_sha = delete_result.commits[0].commit_id
 
-    # Tags
-    tag_name = f"oop-smoke-tag-{uuid.uuid4().hex[:8]}"
+    # Tags.  An annotated tag created through the REST API is only a git
+    # object (no ref), so there is nothing to delete for it.
+    tag_name = f"pyado-it-tag-{uuid.uuid4().hex[:8]}"
     repo.create_git_tag(tag_name, current_sha)
     repo.delete_git_tag(tag_name, current_sha)
-    annotated_tag_name = f"oop-smoke-atag-{uuid.uuid4().hex[:8]}"
     repo.create_annotated_tag(
-        annotated_tag_name, "oop smoke test annotated tag", current_sha
+        f"pyado-it-atag-{uuid.uuid4().hex[:8]}",
+        "pyado integration test annotated tag",
+        current_sha,
     )
-
-    # Cleanup branch
-    repo.delete_branch(branch_name, current_sha)
 
 
 def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:
-    """Create a branch, push a file, open a PR, then squash-merge it."""
+    """Create a branch, push a file, open a PR, then squash-merge it.
+
+    The squash-merge is irreversible, so it goes into a scratch target branch
+    and never into the real default branch.
+    """
     if repo is None:
         return
     del proj
@@ -357,41 +382,44 @@ def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:
 
     if repo.default_branch is None:
         return
-
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
         return
-
     head_sha = head_commits[0].sha
-    branch_name = f"oop-smoke-merge-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch_name, head_sha)
 
-    file_path = f"/oop_smoke_merge_{uuid.uuid4().hex[:10]}.txt"
-    push_result = repo.commit(
-        branch_name,
-        "oop-smoke: pr.complete test",
-        [AddFile(file_path, "pr.complete smoke test\n")],
-    )
-    new_sha = push_result.commits[0].commit_id if push_result.commits else head_sha
-    target = repo.default_branch.removeprefix("refs/heads/")
-    pr: PullRequest | None = repo.create_pull_request(
-        f"[oop-smoke] pr.complete test {uuid.uuid4().hex[:6]}",
-        branch_name,
-        target,
-        description="Created by smoke_test_oop.py — safe to squash-merge.",
-    )
-    if pr is None:
-        repo.delete_branch(branch_name, new_sha)
-        return
-
-    pr_sha = (
-        pr.info.last_merge_source_commit.commit_id
-        if pr.info.last_merge_source_commit
-        else new_sha
-    )
-    pr.complete(
-        pr_sha, completion_options=PullRequestCompletionOptions(squash_merge=True)
-    )
+    with (
+        _scratch_branch(repo, head_sha, "merge-target") as target,
+        _scratch_branch(repo, head_sha, "merge") as branch_name,
+    ):
+        push_result = repo.commit(
+            branch_name,
+            "pyado-it: pr.complete test",
+            [AddFile(f"/pyado_it_merge_{uuid.uuid4().hex[:10]}.txt", "complete\n")],
+        )
+        new_sha = push_result.commits[0].commit_id if push_result.commits else head_sha
+        pr: PullRequest | None = repo.create_pull_request(
+            f"[pyado-it] pr.complete test {uuid.uuid4().hex[:6]}",
+            branch_name,
+            target,
+            description="Created by the pyado integration tests (scratch merge).",
+        )
+        if pr is None:
+            return
+        pr_sha = (
+            pr.info.last_merge_source_commit.commit_id
+            if pr.info.last_merge_source_commit
+            else new_sha
+        )
+        try:
+            pr.complete(
+                pr_sha,
+                completion_options=PullRequestCompletionOptions(squash_merge=True),
+            )
+        finally:
+            pr.refresh()
+            if pr.status == PullRequestStatus.ACTIVE:
+                with contextlib.suppress(AzureDevOpsError):
+                    pr.abandon()
 
 
 def test_write_pr_extra_scenarios(

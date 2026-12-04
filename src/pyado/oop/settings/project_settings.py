@@ -140,7 +140,7 @@ class ProjectSettings:
         )
         if info.capabilities is None:
             msg = (
-                "Process template not available — project capabilities "
+                "Process template not available - project capabilities "
                 "could not be fetched"
             )
             raise ValueError(msg)

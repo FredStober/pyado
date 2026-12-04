@@ -1,6 +1,6 @@
 """Boards section of the Azure DevOps OOP layer.
 
-Exposes :class:`ProjectBoards` — the ``project.boards`` section object —
+Exposes :class:`ProjectBoards` - the ``project.boards`` section object -
 plus re-exports of all resource classes in this sub-package.
 """
 # Copyright (c) 2023, Fred Stober

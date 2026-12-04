@@ -583,7 +583,7 @@ def update_work_item(
             get_work_item_api_call).
         fields: Mapping of field reference names to new values.
         multiline_fields_format: Optional mapping of multiline field
-            reference names to their format — "html" or "markdown".
+            reference names to their format - "html" or "markdown".
             When a field is set to "markdown", ADO renders its content
             as markdown in the UI. Must be accompanied by a matching
             entry in fields (ADO rejects a format-only patch).
@@ -712,7 +712,7 @@ def sync_work_item_tags(
 ) -> None:
     """Synchronise work item tags to match *desired* exactly in one API call.
 
-    Fetches the current tags once, and — if the set differs — issues a single
+    Fetches the current tags once, and - if the set differs - issues a single
     patch to replace the tag field with the desired set.  Does nothing when the
     current tags already match.
 

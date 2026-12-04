@@ -457,7 +457,7 @@ def get_pipeline_run(
 ) -> PipelineRunInfo:
     """Fetch a single pipeline run by ID.
 
-    The run ID is identical to the build ID — the same entity is exposed
+    The run ID is identical to the build ID - the same entity is exposed
     via both the Pipelines API (``/pipelines/{id}/runs/{runId}``) and the
     Build API (``/build/builds/{buildId}``).
 
@@ -864,7 +864,7 @@ def iter_approvals(
     expose a continuation token, so an unfiltered call silently
     truncates once the project has more than 250 approvals of any
     status. ``state`` is applied server-side before that cap, so pass
-    it whenever possible to get a complete result — e.g.
+    it whenever possible to get a complete result - e.g.
     ``state=PipelineApprovalStatus.PENDING`` to reliably enumerate
     every pending approval.
 
@@ -972,7 +972,7 @@ def patch_pipeline_permission(
 
     Maps to ``PATCH /{project}/_apis/pipelines/pipelinepermissions/{type}/{id}``.
 
-    **Important — additive semantics:** this endpoint only *adds* authorizations;
+    **Important - additive semantics:** this endpoint only *adds* authorizations;
     it never removes existing ones.  There is no bulk-replace endpoint.  To
     remove a pipeline authorization you must use the ADO web UI or compare the
     current ADO state against your expected configuration and handle the delta

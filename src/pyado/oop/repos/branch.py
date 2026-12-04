@@ -69,7 +69,7 @@ class Branch:
 
     @property
     def repo(self) -> "Repository":
-        """Repository this branch belongs to — zero-cost."""
+        """Repository this branch belongs to - zero-cost."""
         return self._repo
 
     # ------------------------------------------------------------------

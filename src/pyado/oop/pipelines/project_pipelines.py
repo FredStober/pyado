@@ -1,4 +1,4 @@
-"""ProjectPipelines — the Pipelines section object for a project."""
+"""ProjectPipelines - the Pipelines section object for a project."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 

@@ -2,6 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+from contextlib import AbstractContextManager
 from typing import Annotated, Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -1250,60 +1251,112 @@ class TestWorkItemGetParentId:
 # ---------------------------------------------------------------------------
 
 
-class TestWorkItemRemoveLink:
-    def _wi_with_relations(self) -> WorkItem:
-        wi = _make_wi(10)
+class TestWorkItemInvalidation:
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("method", "target", "args"),
+        [
+            ("add_tag", "add_work_item_tag", ("t",)),
+            ("remove_tag", "remove_work_item_tag", ("t",)),
+            ("sync_tags", "sync_work_item_tags", ({"t"},)),
+        ],
+    )
+    def test_tag_changes_invalidate_cached_info(
+        method: str, target: str, args: tuple[object, ...]
+    ) -> None:
+        """``info.fields["System.Tags"]`` is re-fetched after a tag change."""
+        wi = _make_wi()
         assert wi._info is not None
+        with patch(f"pyado.oop.boards.work_item._work_item.{target}"):
+            getattr(wi, method)(*args)
+        assert wi._info is None
 
-        wi._info.relations = [
-            WorkItemRelation(
-                rel=WorkItemRelationType.CHILD,
-                url="https://dev.azure.com/org/proj/_apis/wit/workItems/20",
-            ),
-            WorkItemRelation(
-                rel=WorkItemRelationType.RELATED,
-                url="https://dev.azure.com/org/proj/_apis/wit/workItems/30",
-            ),
-        ]
-        return wi
+    @staticmethod
+    def test_add_attachment_invalidates_cached_info() -> None:
+        """The attachment shows up as a relation, so the cache is stale."""
+        wi = _make_wi()
+        with patch(
+            "pyado.oop.boards.work_item._work_item.add_work_item_attachment"
+        ) as mock_add:
+            ref = wi.add_attachment("a.txt", b"x")
+        assert ref is mock_add.return_value
+        assert wi._info is None
+
+    @staticmethod
+    def test_add_link_invalidates_both_sides() -> None:
+        """ADO adds the reverse relation, so the counterpart is stale too."""
+        wi, other = _make_wi(10), _make_wi(20)
+        with patch("pyado.oop.boards.work_item._work_item.add_work_item_link"):
+            wi.add_link(other, WorkItemRelationType.RELATED)
+        assert wi._info is None
+        assert other._info is None
+
+
+class TestWorkItemRemoveLink:
+    _RELATIONS = (
+        WorkItemRelation(
+            rel=WorkItemRelationType.CHILD,
+            url="https://dev.azure.com/org/proj/_apis/wit/workItems/20",
+        ),
+        WorkItemRelation(
+            rel=WorkItemRelationType.RELATED,
+            url="https://dev.azure.com/org/proj/_apis/wit/workItems/30",
+        ),
+    )
+
+    def _live(self, relations: list[WorkItemRelation]) -> AbstractContextManager[Any]:
+        """Patch the server state that ``remove_link`` re-reads."""
+        info = _work_item_info(10).model_copy(update={"relations": relations})
+        return patch("pyado.oop.boards.work_item.raw.get_work_item", return_value=info)
 
     def test_remove_link_delegates_correct_index(self) -> None:
-        wi = self._wi_with_relations()
-        assert wi._info is not None
-
-        target = wi._info.relations[1]
-        with patch(
-            "pyado.oop.boards.work_item._work_item.remove_work_item_link"
-        ) as mock_remove:
+        wi = _make_wi(10)
+        with (
+            self._live(list(self._RELATIONS)),
+            patch(
+                "pyado.oop.boards.work_item._work_item.remove_work_item_link"
+            ) as mock_remove,
+        ):
             mock_remove.return_value = _work_item_info()
-            wi.remove_link(target)
+            wi.remove_link(self._RELATIONS[1])
         mock_remove.assert_called_once_with(wi.api_call, 1)
 
-    def test_remove_link_updates_info(self) -> None:
-        wi = self._wi_with_relations()
+    def test_remove_link_uses_fresh_position_not_cached_one(self) -> None:
+        """A relation added elsewhere shifts the index; the cache must not be used."""
+        wi = _make_wi(10)
         assert wi._info is not None
+        wi._info.relations = list(self._RELATIONS)  # stale: the target is at 1
+        shifted = [self._RELATIONS[0], self._RELATIONS[0], *self._RELATIONS[1:]]
+        with (
+            self._live(shifted),
+            patch(
+                "pyado.oop.boards.work_item._work_item.remove_work_item_link"
+            ) as mock_remove,
+        ):
+            mock_remove.return_value = _work_item_info()
+            wi.remove_link(self._RELATIONS[1])
+        mock_remove.assert_called_once_with(wi.api_call, 2)
 
-        target = wi._info.relations[0]
+    def test_remove_link_updates_info(self) -> None:
+        wi = _make_wi(10)
         new_info = _work_item_info(99)
-        with patch(
-            "pyado.oop.boards.work_item._work_item.remove_work_item_link"
-        ) as mock_remove:
+        with (
+            self._live(list(self._RELATIONS)),
+            patch(
+                "pyado.oop.boards.work_item._work_item.remove_work_item_link"
+            ) as mock_remove,
+        ):
             mock_remove.return_value = new_info
-            wi.remove_link(target)
+            wi.remove_link(self._RELATIONS[0])
         assert wi._info is new_info
 
     def test_remove_link_raises_when_not_found(self) -> None:
         wi = _make_wi()
-        assert wi._info is not None
-
-        assert wi._info is not None
-
-        wi._info.relations = []
         missing = WorkItemRelation(
             rel=WorkItemRelationType.CHILD,
             url="https://dev.azure.com/org/proj/_apis/wit/workItems/99",
         )
-        with pytest.raises(ValueError, match="Relation not found"):
+        with self._live([]), pytest.raises(ValueError, match="Relation not found"):
             wi.remove_link(missing)
 
 

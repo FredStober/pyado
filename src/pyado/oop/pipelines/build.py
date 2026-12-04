@@ -51,11 +51,11 @@ class Build:
     execution of a pipeline definition.  It is exposed by **two separate ADO
     APIs**:
 
-    * **Build API** — ``build/builds/{buildId}`` (docs:
+    * **Build API** - ``build/builds/{buildId}`` (docs:
       `build/Builds <https://learn.microsoft.com/rest/api/azure/devops/build/builds>`_).
       Older, richer surface: artifacts, logs, tags, work-item associations,
       timeline, cancel, queue.
-    * **Pipelines v2 API** — ``pipelines/{id}/runs/{runId}`` (docs:
+    * **Pipelines v2 API** - ``pipelines/{id}/runs/{runId}`` (docs:
       `pipelines/Runs <https://learn.microsoft.com/rest/api/azure/devops/pipelines/runs>`_).
       Newer, cleaner surface: ``finalYaml``, ``templateParameters``.  The
       numeric ``run id`` is identical to the ``build id``.
@@ -69,7 +69,7 @@ class Build:
     It also carries the back-reference to :attr:`project` and :attr:`pipeline`
     so navigation is always zero-cost.
 
-    Unlike projects and pipelines, builds are not cached — each factory call
+    Unlike projects and pipelines, builds are not cached - each factory call
     returns a fresh instance with the current API state.
 
     Wraps a single ADO build and exposes its operations as instance methods.
@@ -77,7 +77,7 @@ class Build:
     :meth:`ProjectPipelines.iter_builds`, or
     :meth:`ProjectPipelines.start_build`.
 
-    Unlike projects and pipelines, builds are not cached — each factory call
+    Unlike projects and pipelines, builds are not cached - each factory call
     returns a fresh instance with the current API state.
 
     Attributes:
@@ -190,17 +190,17 @@ class Build:
 
     @property
     def project(self) -> "Project":
-        """Project this build belongs to — zero-cost."""
+        """Project this build belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this build belongs to — zero-cost."""
+        """Organisation this build belongs to - zero-cost."""
         return self._project.org
 
     @property
     def pipeline(self) -> Pipeline:
-        """Pipeline definition that produced this build — zero-cost.
+        """Pipeline definition that produced this build - zero-cost.
 
         The Pipeline object is looked up from (or inserted into) the service
         cache using the definition id and name embedded in the build info.
@@ -249,6 +249,14 @@ class Build:
     # Lifecycle
     # ------------------------------------------------------------------
 
+    def _adopt(self, updated: BuildDetails) -> None:
+        """Cache the body of a PATCH response, unless it lacks the expand.
+
+        A PATCH response is never expanded, so with an ``expand`` set it would
+        replace the cached info by a poorer object; drop the cache instead.
+        """
+        self._info = updated if self._expand is None else None
+
     def update(self, status: BuildStatus) -> None:
         """Update the status of this build.
 
@@ -256,7 +264,7 @@ class Build:
             status: New build status to set (e.g.
                 ``BuildStatus.CANCELLING``).
         """
-        self._info = raw.patch_build(self._api_call, status)
+        self._adopt(raw.patch_build(self._api_call, status))
 
     def cancel(self) -> "Build":
         """Request cancellation of this running build.
@@ -269,7 +277,7 @@ class Build:
             ``self`` with status ``"cancelling"``; transitions to
             ``"completed"`` once the agent acknowledges.
         """
-        self._info = _build.cancel_build(self._api_call)
+        self._adopt(_build.cancel_build(self._api_call))
         return self
 
     def force_cancel(self) -> "Build":
@@ -289,7 +297,7 @@ class Build:
         self.refresh()
         if self.status == BuildStatus.COMPLETED:
             return self
-        self._info = _build.cancel_build(self._api_call)
+        self._adopt(_build.cancel_build(self._api_call))
         return self
 
     def cancel_run(self) -> PipelineRunInfo:
@@ -303,11 +311,13 @@ class Build:
         Returns:
             PipelineRunInfo reflecting the cancelling/canceled state.
         """
-        return _build.cancel_pipeline_run(
+        run = _build.cancel_pipeline_run(
             self._project.api_call,
             self.info.definition.id,
             self.info.id,
         )
+        self._info = None
+        return run
 
     # ------------------------------------------------------------------
     # Approvals
@@ -328,7 +338,7 @@ class Build:
         Args:
             state: Optional status filter (e.g.
                 ``PipelineApprovalStatus.PENDING``).  When ``None``, approvals
-                in all states are returned — subject to the endpoint's
+                in all states are returned - subject to the endpoint's
                 250-row cap across the whole project, so pass a *state*
                 whenever the caller only cares about one status.
 
@@ -701,6 +711,7 @@ class Build:
             tag: Tag name to add.
         """
         raw.put_build_tag(self._api_call, tag)
+        self._info = None
 
     def remove_tag(self, tag: str) -> None:
         """Remove a tag from the build.
@@ -709,6 +720,7 @@ class Build:
             tag: Tag name to remove.
         """
         raw.delete_build_tag(self._api_call, tag)
+        self._info = None
 
     # ------------------------------------------------------------------
     # Timeline

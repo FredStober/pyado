@@ -45,7 +45,7 @@ class PolicyConfiguration:
 
     @property
     def id(self) -> int:
-        """Numeric policy configuration ID — always known, no API call."""
+        """Numeric policy configuration ID - always known, no API call."""
         return self._id
 
     @property
@@ -91,12 +91,12 @@ class PolicyConfiguration:
 
     @property
     def project(self) -> "Project":
-        """Project this configuration belongs to — zero-cost."""
+        """Project this configuration belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this configuration belongs to — zero-cost."""
+        """Organisation this configuration belongs to - zero-cost."""
         return self._project.org
 
     def refresh(self) -> None:

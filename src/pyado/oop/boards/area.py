@@ -93,12 +93,12 @@ class Area:
 
     @property
     def project(self) -> "Project":
-        """Project this area belongs to — zero-cost."""
+        """Project this area belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this area belongs to — zero-cost."""
+        """Organisation this area belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------

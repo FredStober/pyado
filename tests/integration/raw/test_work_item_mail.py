@@ -32,7 +32,7 @@ def test_work_item_mail(
         [
             raw.JsonPatchAdd(
                 path=f"/fields/{raw.WorkItemFieldName.TITLE}",
-                value=f"[pyado-smoke-test][{run_ts}] Temporary mail task",
+                value=f"[pyado-it][{run_ts}] Temporary mail task",
             ),
         ],
     )
@@ -43,7 +43,7 @@ def test_work_item_mail(
             project_api_call,
             raw.WorkItemMailRequest(
                 message=raw.WorkItemMailMessage(
-                    subject=f"[pyado-smoke-test][{run_ts}] by id",
+                    subject=f"[pyado-it][{run_ts}] by id",
                     body="Plain text note.\nhttps://example.com",
                     to=raw.EmailRecipients(tf_ids=[me]),
                 ),
@@ -58,7 +58,7 @@ def test_work_item_mail(
             project_api_call,
             raw.WorkItemMailRequest(
                 message=raw.WorkItemMailMessage(
-                    subject=f"[pyado-smoke-test][{run_ts}] by wiql",
+                    subject=f"[pyado-it][{run_ts}] by wiql",
                     body="WIQL selection.",
                     to=raw.EmailRecipients(tf_ids=[me]),
                 ),

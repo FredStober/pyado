@@ -594,6 +594,9 @@ class TestMakeGitAclToken:
         assert token == f"repoV2/{PROJECT_ID}/{REPO_ID}/refs/heads/feature^3my-branch"
 
 
+_ACE_DESCRIPTOR = "Microsoft.IdentityModel.Claims.ClaimsIdentity;x"
+
+
 class TestGetGitAcl:
     """Tests for get_git_acl."""
 
@@ -603,8 +606,16 @@ class TestGetGitAcl:
         response_data = {
             "value": [
                 {
+                    "inheritPermissions": False,
                     "token": f"repoV2/{PROJECT_ID}/{REPO_ID}",
-                    "entries": {},
+                    "acesDictionary": {
+                        _ACE_DESCRIPTOR: {
+                            "descriptor": _ACE_DESCRIPTOR,
+                            "allow": 6,
+                            "deny": 2,
+                            "extendedInfo": {"effectiveAllow": 6},
+                        }
+                    },
                 }
             ]
         }
@@ -613,11 +624,14 @@ class TestGetGitAcl:
             result = get_git_acl(api_call, PROJECT_ID, REPO_ID)
         assert isinstance(result, list)
         assert isinstance(result[0], AccessControlList)
+        assert result[0].inherit_permissions is False
+        [entry] = result[0].entries.values()
+        assert (entry.allow, entry.deny) == (6, 2)
 
     @staticmethod
     def test_url_contains_security_namespace(api_call: ApiCall) -> None:
         """Request URL path contains the git security namespace GUID."""
-        response_data = {"value": [{"token": f"repoV2/{PROJECT_ID}", "entries": {}}]}
+        response_data = {"value": [{"token": f"repoV2/{PROJECT_ID}"}]}
         mock_response = _make_mock_response(response_data)
         with patch.object(
             requests.Session, "request", return_value=mock_response

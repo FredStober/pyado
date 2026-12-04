@@ -10,7 +10,7 @@ from typing import Any, TypeAlias
 from pydantic import Field
 from pydantic.networks import AnyUrl
 
-from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef
+from pyado.raw._core import AdoBaseModel, ApiCall, Segment, _IdentityRef
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.repos.git import (
     ChangeTypeList,
@@ -865,7 +865,7 @@ def delete_pull_request_label(pr_api_call: ApiCall, label_name: str) -> None:
         pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
         label_name: Name of the label to remove.
     """
-    pr_api_call.delete("labels", label_name, version="7.1-preview.1")
+    pr_api_call.delete("labels", Segment(label_name), version="7.1-preview.1")
 
 
 def iter_pull_request_threads(
@@ -874,7 +874,7 @@ def iter_pull_request_threads(
     """Iterate over all review threads on a pull request.
 
     Note:
-        Issues a single HTTP request — the ADO threads endpoint returns all
+        Issues a single HTTP request - the ADO threads endpoint returns all
         threads in one response.  The ``$iteration`` and ``$baseIteration``
         query params control which diff context is included in each thread but
         do not act as pagination parameters.
@@ -1073,7 +1073,7 @@ def iter_pull_request_work_item_ids(
     """Iterate over work items linked to a pull request.
 
     The ``pullRequests/{pullRequestId}/workitems`` endpoint does not
-    document (or appear to honor) ``$skip`` — passing it is silently
+    document (or appear to honor) ``$skip`` - passing it is silently
     ignored by the API, so a loop that increments ``$skip`` and stops
     once a page comes back short of ``page_size`` never terminates,
     since every "page" it fetches is identical to the first. A single
@@ -1257,7 +1257,7 @@ def post_git_merge(
 ) -> GitMergeResponse:
     """Create a git merge operation to test whether two commits can be merged.
 
-    ADO merges asynchronously — the returned status is typically
+    ADO merges asynchronously - the returned status is typically
     ``GitMergeStatus.QUEUED`` immediately after the call.  Poll
     ``get_git_merge`` (or use ``post_git_merge`` with ``detect_renames=False``)
     to retrieve the final result.
@@ -1289,7 +1289,7 @@ def post_git_cherry_pick(
 ) -> GitCherryPickResponse:
     """Create a git cherry-pick operation.
 
-    ADO cherry-picks asynchronously — the returned status is typically
+    ADO cherry-picks asynchronously - the returned status is typically
     ``GitCherryPickStatus.QUEUED`` immediately.  Poll ``get_git_cherry_pick``
     until the status transitions to ``COMPLETED`` or ``CONFLICTS``/``FAILED``.
 
@@ -1349,7 +1349,7 @@ def post_git_revert(
 ) -> GitRevertResponse:
     """Create a git revert operation.
 
-    ADO reverts asynchronously — the returned status is typically
+    ADO reverts asynchronously - the returned status is typically
     ``GitRevertStatus.QUEUED`` immediately.  Poll ``get_git_revert`` until the
     status transitions to ``COMPLETED`` or ``CONFLICTS``/``FAILED``.
 

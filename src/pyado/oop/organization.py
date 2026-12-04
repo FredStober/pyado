@@ -95,7 +95,7 @@ class Organization:
     def get_project(self, name: str) -> Project:
         """Return a wrapper for a project by name, fetching details from the API.
 
-        The project is cached in the service — subsequent calls with the same
+        The project is cached in the service - subsequent calls with the same
         name return the same :class:`~pyado.oop.project.Project` instance.
 
         Args:

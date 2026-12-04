@@ -320,6 +320,16 @@ class TestDeletePrLabel:
             delete_pull_request_label(api_call, "stale")
         assert mock_req.call_args.args[0] == "DELETE"
 
+    @staticmethod
+    def test_label_is_one_encoded_path_segment(api_call: ApiCall) -> None:
+        """A label such as ``C#`` or ``a/b`` stays one path segment."""
+        mock_response = _make_mock_response(None)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            delete_pull_request_label(api_call, "C#/x")
+        assert mock_req.call_args.kwargs["url"].endswith("/labels/C%23%2Fx")
+
 
 class TestIterPrThreads:
     """Tests for iter_pull_request_threads."""

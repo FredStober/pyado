@@ -4,9 +4,10 @@
 
 import os
 from contextlib import suppress
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import quote, urlsplit, urlunsplit
 from uuid import UUID
 
 if TYPE_CHECKING:
@@ -243,6 +244,27 @@ def _get_content_type(*, has_data: bool, json_value: Any) -> str:
     return "application/json"
 
 
+_MAX_ATTEMPTS = 3
+_IDEMPOTENT_METHODS = frozenset({"GET", "PUT", "DELETE"})
+_TRANSIENT_ERRORS = (
+    ConnectionResetError,
+    requests.exceptions.ConnectionError,
+    requests.exceptions.ChunkedEncodingError,
+)
+
+
+@dataclass(frozen=True)
+class Segment:
+    """A name that must stay exactly one URL path segment.
+
+    :meth:`ApiCall.build_call` encodes a plain string but keeps its ``/`` (so
+    ``"Sprint 1/Week 2"`` stays a two-level path).  Wrap a name that may itself
+    contain ``/`` (a tag, a label) in ``Segment`` to encode the ``/`` as well.
+    """
+
+    name: str
+
+
 class ApiCall(BaseModel):
     """Class to call Azure DevOps APIs.
 
@@ -259,24 +281,36 @@ class ApiCall(BaseModel):
 
     def build_call(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
     ) -> "ApiCall":
         """Build API call from arguments.
 
+        String segments are percent-encoded (``?``, ``#``, spaces, ``%``) so a
+        name can never change the shape of the URL; a ``/`` inside a string is
+        kept, so multi-segment paths such as classification paths still work.
+        Wrap a name that may itself contain ``/`` in :class:`Segment`.
+        Explicit *parameters* and *version* override inherited ones, and the
+        caller's dict is never modified.
+
         Returns:
             A new ApiCall with the appended path and merged parameters.
         """
-        parameters = parameters or {}
+        merged = {**self.parameters, **(parameters or {})}
         if version is not None:
-            parameters["api-version"] = version
+            merged["api-version"] = version
 
-        url_parts = [str(arg) for arg in args]
+        url_parts = [
+            quote(arg.name, safe="")
+            if isinstance(arg, Segment)
+            else quote(str(arg), safe="/")
+            for arg in args
+        ]
         new_url = "/".join([self.url.unicode_string().rstrip("/"), *url_parts])
         return ApiCall(
             session=self.session,
-            parameters=parameters | self.parameters,
+            parameters=merged,
             timeout=self.timeout,
             url=_ADO_URL_ADAPTER.validate_python(new_url),
         )
@@ -380,8 +414,11 @@ class ApiCall(BaseModel):
             The parsed API response, or a ``(body, headers)`` tuple when
             ``with_headers`` is set.
 
-        Raises:
-            ConnectionResetError: If all retry attempts fail due to a reset.
+        Idempotent methods (GET, PUT, DELETE) are retried when the connection
+        is reset; POST and PATCH are sent exactly once because replaying them
+        could repeat a side effect that already happened.
+
+        A connection error that persists through every attempt propagates.
         """
         headers: dict[str, str] = {
             "Content-Type": _get_content_type(
@@ -395,31 +432,28 @@ class ApiCall(BaseModel):
             kwargs = {"json": json}
         if data is not None:
             kwargs = {"data": data}
-        session = api_call.session
-        max_retries = 3
-        for retry in range(max_retries, 0, -1):  # max_retries, ..., 1
-            try:
-                response = session.request(
-                    method,
-                    headers=headers,
-                    params=api_call.parameters,
-                    timeout=api_call.timeout,
-                    url=api_call.url.unicode_string(),
-                    **kwargs,
-                )
-                body = ApiCall._parse_response(response, raw=raw)
-            except ConnectionResetError:
-                if retry == 1:
-                    raise
-            else:
-                if with_headers:
-                    return body, response.headers
-                return body
-        return None  # pragma: no cover
+        attempts = _MAX_ATTEMPTS if method in _IDEMPOTENT_METHODS else 1
+
+        def send() -> Any:
+            response = api_call.session.request(
+                method,
+                headers=headers,
+                params=api_call.parameters,
+                timeout=api_call.timeout,
+                url=api_call.url.unicode_string(),
+                **kwargs,
+            )
+            body = ApiCall._parse_response(response, raw=raw)
+            return (body, response.headers) if with_headers else body
+
+        for _ in range(attempts - 1):
+            with suppress(*_TRANSIENT_ERRORS):
+                return send()
+        return send()
 
     def get(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
         with_headers: bool = False,
@@ -435,7 +469,7 @@ class ApiCall(BaseModel):
 
     def get_raw(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
     ) -> Any:
@@ -449,7 +483,7 @@ class ApiCall(BaseModel):
 
     def put(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
         json: Any = None,
@@ -475,7 +509,7 @@ class ApiCall(BaseModel):
 
     def post(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
         json: Any = None,
@@ -491,7 +525,7 @@ class ApiCall(BaseModel):
 
     def patch(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
         json: Any = None,
@@ -506,7 +540,7 @@ class ApiCall(BaseModel):
 
     def delete(
         self,
-        *args: str | int | UUID,
+        *args: str | int | UUID | Segment,
         parameters: dict[str, int | str | bool] | None = None,
         version: str | None = None,
         extra_headers: dict[str, str] | None = None,

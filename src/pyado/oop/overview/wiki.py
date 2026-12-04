@@ -68,12 +68,12 @@ class Wiki:
 
     @property
     def project(self) -> "Project":
-        """Project this wiki belongs to — zero-cost."""
+        """Project this wiki belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this wiki belongs to — zero-cost."""
+        """Organisation this wiki belongs to - zero-cost."""
         return self._project.org
 
     def iter_pages(self, *, recursion_level: int = 2) -> Iterator[WikiPage]:

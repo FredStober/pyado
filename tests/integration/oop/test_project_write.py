@@ -5,6 +5,7 @@
 import contextlib
 import uuid
 
+from pyado.exceptions import AzureDevOpsError
 from pyado.oop import Project, VariableGroup
 from pyado.raw import (
     PolicyConfigurationRequest,
@@ -22,37 +23,36 @@ def test_write_project_extras(proj: Project) -> None:
     """
     console.print("\n=== Project (write extras) ===")
 
-    # create_iteration and add to team
-    smoke_iter_name = f"oop-smoke-iter-{uuid.uuid4().hex[:6]}"
-    new_iter = proj.boards.create_iteration(smoke_iter_name)
-    # Iteration.add_to_team and Team.add_iteration — use the newly created
-    # iteration (which has a UUID identifier) rather than the root node (whose
-    # identifier is None and which ADO rejects for team assignment).
     teams = _take(proj.boards.iter_teams(), 1)
-    if new_iter and new_iter.info.identifier and teams:
-        iter_uuid = uuid.UUID(new_iter.info.identifier)
-        new_iter.add_to_team(teams[0])
-        teams[0].add_iteration(iter_uuid)
-        proj.boards.add_team_iteration(teams[0].name, iter_uuid)
-        teams[0].remove_iteration(iter_uuid)
+    new_iter = proj.boards.create_iteration(f"pyado-it-iter-{uuid.uuid4().hex[:6]}")
+    try:
+        # Iteration.add_to_team and Team.add_iteration - use the newly created
+        # iteration (it has a UUID identifier; the root node does not).
+        if new_iter.info.identifier and teams:
+            iter_uuid = uuid.UUID(new_iter.info.identifier)
+            try:
+                new_iter.add_to_team(teams[0])
+                teams[0].add_iteration(iter_uuid)
+                proj.boards.add_team_iteration(teams[0].name, iter_uuid)
+            finally:
+                with contextlib.suppress(AzureDevOpsError):
+                    teams[0].remove_iteration(iter_uuid)
+    finally:
+        new_iter.delete()
 
-    # create_area and Area.patch
-    smoke_area_name = f"oop-smoke-area-{uuid.uuid4().hex[:6]}"
-    new_area = proj.boards.create_area(smoke_area_name)
-    # Patch the newly created smoke area (guaranteed simple relative path).
-    if new_area:
+    new_area = proj.boards.create_area(f"pyado-it-area-{uuid.uuid4().hex[:6]}")
+    try:
         new_area.update(new_area.name)
+    finally:
+        new_area.delete()
 
-    # create_variable_group + delete
-    smoke_vg_name = f"oop-smoke-vg-{uuid.uuid4().hex[:6]}"
-    new_vg: VariableGroup | None = proj.pipelines.library.create_variable_group(
-        smoke_vg_name,
+    new_vg: VariableGroup = proj.pipelines.library.create_variable_group(
+        f"pyado-it-vg-{uuid.uuid4().hex[:6]}",
         {"_smoke": VariableInfo(value="value")},
-        description="OOP smoke test — safe to delete",
+        description="pyado integration test - safe to delete",
     )
-    if new_vg:
-        with contextlib.suppress(Exception):
-            new_vg.delete()
+    with contextlib.suppress(AzureDevOpsError):
+        new_vg.delete()
 
 
 def test_write_policy(proj: Project) -> None:

@@ -7,7 +7,7 @@ import time
 from uuid import UUID
 
 from pyado import raw
-from pyado.exceptions import AzureDevOpsBadRequestError
+from pyado.exceptions import AzureDevOpsBadRequestError, AzureDevOpsError
 from pyado.raw import (
     GitChangeType,
     PullRequestMergeStrategy,
@@ -25,6 +25,46 @@ from pyado.raw import (
     WorkItemTypeName,
 )
 from tests.integration.raw._support import _take, console
+
+_CREATED_WORK_ITEMS: list[raw.WorkItemInfo] = []
+
+
+def _delete_branch(repo_api_call: raw.ApiCall, branch_name: str) -> None:
+    """Delete *branch_name* if it exists; never raises."""
+    try:
+        refs = list(
+            raw.iter_refs(
+                repo_api_call,
+                raw.GitRefFilter(name_filter=branch_name.removeprefix("refs/")),
+            )
+        )
+        for ref in refs:
+            if ref.name == branch_name:
+                raw.post_repository_refs(
+                    repo_api_call,
+                    [
+                        raw.GitRefUpdate(
+                            name=branch_name,
+                            new_object_id=raw.ZERO_SHA,
+                            old_object_id=ref.object_id,
+                        )
+                    ],
+                )
+                console.print(f"  (cleaned up branch {branch_name})")
+    except AzureDevOpsError as cleanup_ex:
+        console.print(f"  WARN  branch cleanup failed: {cleanup_ex}")
+
+
+def _destroy_created_work_items(project_api_call: raw.ApiCall) -> None:
+    """Permanently delete every work item the scenarios created."""
+    while _CREATED_WORK_ITEMS:
+        item = _CREATED_WORK_ITEMS.pop()
+        try:
+            raw.delete_work_item(
+                raw.get_work_item_api_call(project_api_call, item.id), destroy=True
+            )
+        except AzureDevOpsError as cleanup_ex:
+            console.print(f"  WARN  work item #{item.id} cleanup failed: {cleanup_ex}")
 
 
 def _run_pr1_scenario(
@@ -56,7 +96,7 @@ def _run_pr1_scenario(
     pr = raw.post_pull_request(
         repo_api_call,
         raw.PullRequestCreateRequest(
-            title=f"[pyado-smoke-test][PR1][{run_ts}] Temporary PR",
+            title=f"[pyado-it][PR1][{run_ts}] Temporary PR",
             source_ref_name=branch_name,
             target_ref_name=default_branch,
             completion_options=raw.PullRequestCompletionOptions(),
@@ -70,13 +110,13 @@ def _run_pr1_scenario(
     )
 
     # ---- Labels ----
-    raw.post_pull_request_label(pr_api_call, "smoke-a")
-    raw.post_pull_request_label(pr_api_call, "smoke-b")
-    raw.post_pull_request_label(pr_api_call, "smoke-c")
+    raw.post_pull_request_label(pr_api_call, "pyado-it-a")
+    raw.post_pull_request_label(pr_api_call, "pyado-it-b")
+    raw.post_pull_request_label(pr_api_call, "pyado-it-c")
     raw.get_pull_request_labels_details(pr_api_call)
-    raw.delete_pull_request_label(pr_api_call, "smoke-a")
+    raw.delete_pull_request_label(pr_api_call, "pyado-it-a")
     raw.get_pull_request_labels_details(pr_api_call)
-    raw.delete_pull_request_label(pr_api_call, "smoke-b")
+    raw.delete_pull_request_label(pr_api_call, "pyado-it-b")
     raw.get_pull_request_labels_details(pr_api_call)
 
     # ---- Thread creation ----
@@ -144,7 +184,7 @@ def _run_pr1_scenario(
     raw.post_pull_request_status(
         pr_api_call,
         raw.PullRequestStatusRequest(
-            context=raw.PullRequestStatusContext(name="smoke-test", genre="pyado"),
+            context=raw.PullRequestStatusContext(name="pyado-it-test", genre="pyado"),
             description="Smoke test status",
             iteration_id=1,
             state=PullRequestStatusState.SUCCEEDED,
@@ -173,7 +213,7 @@ def _run_pr1_scenario(
     raw.patch_pull_request(
         pr_api_call,
         raw.PullRequestUpdateRequest(
-            title=f"[pyado-smoke-test][PR1][{run_ts}] Temporary PR (updated)"
+            title=f"[pyado-it][PR1][{run_ts}] Temporary PR (updated)"
         ),
     )
     raw.patch_pull_request(pr_api_call, raw.PullRequestUpdateRequest(is_draft=True))
@@ -345,7 +385,7 @@ def _run_pr2_scenario(
         [
             raw.JsonPatchAdd(
                 path=f"/fields/{WorkItemFieldName.TITLE}",
-                value=f"[pyado-smoke-test][WI-PR2][{run_ts}] API link",
+                value=f"[pyado-it][WI-PR2][{run_ts}] API link",
             ),
             raw.JsonPatchAdd(
                 path=f"/fields/{WorkItemFieldName.DESCRIPTION}",
@@ -354,13 +394,14 @@ def _run_pr2_scenario(
         ],
     )
     if wi_for_pr2:
+        _CREATED_WORK_ITEMS.append(wi_for_pr2)
         console.print(f"  created WI #{wi_for_pr2.id} for PR2 API link")
 
     wi_refs_for_pr2 = [raw.WorkItemRef(id=wi_for_pr2.id)] if wi_for_pr2 else None
     pr2 = raw.post_pull_request(
         repo_api_call,
         raw.PullRequestCreateRequest(
-            title=f"[pyado-smoke-test][PR2][{run_ts}] Temporary PR (API WI link)",
+            title=f"[pyado-it][PR2][{run_ts}] Temporary PR (API WI link)",
             source_ref_name=f"refs/heads/{short_source}",
             target_ref_name=f"refs/heads/{short_target}",
             completion_options=raw.PullRequestCompletionOptions(
@@ -544,7 +585,7 @@ def _run_pr3_scenario(
         [
             raw.JsonPatchAdd(
                 path=f"/fields/{WorkItemFieldName.TITLE}",
-                value=f"[pyado-smoke-test][WI-PR3][{run_ts}] Commit link",
+                value=f"[pyado-it][WI-PR3][{run_ts}] Commit link",
             ),
             raw.JsonPatchAdd(
                 path=f"/fields/{WorkItemFieldName.DESCRIPTION}",
@@ -553,9 +594,10 @@ def _run_pr3_scenario(
         ],
     )
     if wi_for_pr3:
+        _CREATED_WORK_ITEMS.append(wi_for_pr3)
         console.print(f"  created WI #{wi_for_pr3.id} for PR3 commit link")
 
-    ab_file_path = f"/smoke-ab-{run_ts}-{rng.randint(10000, 99999)}.txt"
+    ab_file_path = f"/pyado-it-ab-{run_ts}-{rng.randint(10000, 99999)}.txt"
     wi_ref = f"#{wi_for_pr3.id}" if wi_for_pr3 else "no-wi"
     push_ab = raw.post_push(
         repo_api_call,
@@ -563,7 +605,7 @@ def _run_pr3_scenario(
             ref_updates=[raw.make_ref_update(branch_name, current_sha)],
             commits=[
                 raw.GitPushCommit(
-                    comment=f"[pyado-smoke-test] {wi_ref} verify WI commit link",
+                    comment=f"[pyado-it] {wi_ref} verify WI commit link",
                     changes=[
                         raw.GitPushChange(
                             change_type=GitChangeType.ADD,
@@ -599,7 +641,7 @@ def _run_pr3_scenario(
     pr3 = raw.post_pull_request(
         repo_api_call,
         raw.PullRequestCreateRequest(
-            title=f"[pyado-smoke-test][PR3][{run_ts}] Temporary PR (commit WI link)",
+            title=f"[pyado-it][PR3][{run_ts}] Temporary PR (commit WI link)",
             source_ref_name=branch_name,
             target_ref_name=default_branch,
             completion_options=raw.PullRequestCompletionOptions(
@@ -658,7 +700,7 @@ def _run_pr_suite(
         ],
     )
 
-    file_path = f"/smoke-{run_ts}-{rng.randint(10000, 99999)}.txt"
+    file_path = f"/pyado-it-{run_ts}-{rng.randint(10000, 99999)}.txt"
     file_content = f"pyado smoke test\nseed={rng.randint(0, 999999)}\n"
 
     current_sha = head_sha
@@ -668,7 +710,7 @@ def _run_pr_suite(
             ref_updates=[raw.make_ref_update(branch_name, current_sha)],
             commits=[
                 raw.GitPushCommit(
-                    comment="[pyado-smoke-test] add smoke test file",
+                    comment="[pyado-it] add smoke test file",
                     changes=[
                         raw.GitPushChange(
                             change_type=GitChangeType.ADD,
@@ -700,7 +742,7 @@ def _run_pr_suite(
             ref_updates=[raw.make_ref_update(branch_name, current_sha)],
             commits=[
                 raw.GitPushCommit(
-                    comment="[pyado-smoke-test] edit smoke test file",
+                    comment="[pyado-it] edit smoke test file",
                     changes=[
                         raw.GitPushChange(
                             change_type=GitChangeType.EDIT,
@@ -770,8 +812,11 @@ def test_pull_request_write(
         return
 
     default_branch = repo.default_branch or "refs/heads/main"
-    branch_name = f"refs/heads/pyado-smoke-{rng.randint(100000, 999999)}"
-    console.print(f"  branch: {branch_name}")
+    # PRs are squash-merged, which is irreversible: merge into a scratch target
+    # branch, never into the real default branch.
+    target_branch = f"refs/heads/pyado-it-target-{rng.randint(100000, 999999)}"
+    branch_name = f"refs/heads/pyado-it-{rng.randint(100000, 999999)}"
+    console.print(f"  branch: {branch_name}  target: {target_branch}")
 
     # Fetch the current default-branch HEAD at write time
     default_branch_short = default_branch.removeprefix("refs/")
@@ -782,13 +827,21 @@ def test_pull_request_write(
         main_refs[0].object_id if main_refs else commits[0].commit_id
     )
 
+    raw.post_repository_refs(
+        repo_api_call,
+        [
+            raw.GitRefUpdate(
+                name=target_branch, new_object_id=head_sha, old_object_id=raw.ZERO_SHA
+            )
+        ],
+    )
     try:
         _run_pr_suite(
             project_api_call,
             repo_api_call,
             repo,
             branch_name,
-            default_branch,
+            target_branch,
             head_sha,
             run_ts,
             rng,
@@ -797,26 +850,10 @@ def test_pull_request_write(
         )
 
     finally:
-        # Delete branch regardless of what happened above
-        try:
-            filter_name = branch_name.removeprefix("refs/")
-            refs = list(
-                raw.iter_refs(repo_api_call, raw.GitRefFilter(name_filter=filter_name))
-            )
-            if refs:
-                raw.post_repository_refs(
-                    repo_api_call,
-                    [
-                        raw.GitRefUpdate(
-                            name=branch_name,
-                            new_object_id=raw.ZERO_SHA,
-                            old_object_id=refs[0].object_id,
-                        )
-                    ],
-                )
-                console.print(f"  (cleaned up branch {branch_name})")
-        except Exception as cleanup_ex:
-            console.print(f"  \033[93mWARN\033[0m  branch cleanup failed: {cleanup_ex}")
+        # Clean up regardless of what happened above
+        _destroy_created_work_items(project_api_call)
+        _delete_branch(repo_api_call, branch_name)
+        _delete_branch(repo_api_call, target_branch)
 
 
 def _exercise_cherry_pick_and_revert(
@@ -825,7 +862,22 @@ def _exercise_cherry_pick_and_revert(
     rng: random.Random,
 ) -> None:
     """Call post/get cherry-pick and post/get revert on the given branch."""
-    cp_target = f"refs/heads/pyado-smoke-cp-{rng.randint(100000, 999999)}"
+    cp_target = f"refs/heads/pyado-it-cp-{rng.randint(100000, 999999)}"
+    rv_target = f"refs/heads/pyado-it-rv-{rng.randint(100000, 999999)}"
+    try:
+        _cherry_pick_and_revert(repo_api_call, smoke_branch, cp_target, rv_target)
+    finally:
+        _delete_branch(repo_api_call, cp_target)
+        _delete_branch(repo_api_call, rv_target)
+
+
+def _cherry_pick_and_revert(
+    repo_api_call: raw.ApiCall,
+    smoke_branch: str,
+    cp_target: str,
+    rv_target: str,
+) -> None:
+    """Call post/get cherry-pick and post/get revert (bodies may be rejected)."""
     try:
         cp_resp = raw.post_git_cherry_pick(
             repo_api_call,
@@ -836,7 +888,6 @@ def _exercise_cherry_pick_and_revert(
     except AzureDevOpsBadRequestError as exc:
         console.print(f"  cherry-pick skipped: {exc}")
 
-    rv_target = f"refs/heads/pyado-smoke-rv-{rng.randint(100000, 999999)}"
     try:
         rv_resp = raw.post_git_revert(
             repo_api_call,
@@ -866,7 +917,7 @@ def test_git_merge_cherry_pick_revert(
     merge_resp = raw.post_git_merge(
         repo_api_call,
         raw.GitMergeRequest(
-            comment=f"pyado-smoke merge {run_ts}",
+            comment=f"pyado-it merge {run_ts}",
             parents=[commits[1].commit_id, commits[0].commit_id],
         ),
     )
@@ -882,7 +933,7 @@ def test_git_merge_cherry_pick_revert(
     )
     if not main_refs:
         return
-    smoke_branch = f"refs/heads/pyado-smoke-gop-{rng.randint(100000, 999999)}"
+    smoke_branch = f"refs/heads/pyado-it-gop-{rng.randint(100000, 999999)}"
     raw.post_repository_refs(
         repo_api_call,
         [
@@ -896,23 +947,4 @@ def test_git_merge_cherry_pick_revert(
     try:
         _exercise_cherry_pick_and_revert(repo_api_call, smoke_branch, rng)
     finally:
-        try:
-            smoke_refs = list(
-                raw.iter_refs(
-                    repo_api_call,
-                    raw.GitRefFilter(name_filter=smoke_branch.removeprefix("refs/")),
-                )
-            )
-            if smoke_refs:
-                raw.post_repository_refs(
-                    repo_api_call,
-                    [
-                        raw.GitRefUpdate(
-                            name=smoke_branch,
-                            new_object_id=raw.ZERO_SHA,
-                            old_object_id=smoke_refs[0].object_id,
-                        )
-                    ],
-                )
-        except Exception as cleanup_ex:
-            console.print(f"  \033[93mWARN\033[0m  branch cleanup failed: {cleanup_ex}")
+        _delete_branch(repo_api_call, smoke_branch)

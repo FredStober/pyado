@@ -40,7 +40,7 @@ class TaskGroup:
 
     @property
     def id(self) -> UUID:
-        """Task group UUID — always known, no API call."""
+        """Task group UUID - always known, no API call."""
         return self._id
 
     @property
@@ -71,12 +71,12 @@ class TaskGroup:
 
     @property
     def project(self) -> "Project":
-        """Project this task group belongs to — zero-cost."""
+        """Project this task group belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this task group belongs to — zero-cost."""
+        """Organisation this task group belongs to - zero-cost."""
         return self._project.org
 
     def refresh(self) -> None:

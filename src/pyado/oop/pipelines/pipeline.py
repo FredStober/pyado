@@ -37,14 +37,14 @@ class PipelineRun:
     exposed by the newer Pipelines v2 API at
     ``pipelines/{pipelineId}/runs/{runId}`` (docs:
     `pipelines/Runs <https://learn.microsoft.com/rest/api/azure/devops/pipelines/runs>`_).
-    The numeric ``runId`` is identical to the Build API's ``buildId`` — the
+    The numeric ``runId`` is identical to the Build API's ``buildId`` - the
     same execution is accessible via both surfaces.
 
     **Why it exists as a separate class from Build:** the Pipelines v2 API
     exposes data that the Build API does not: ``finalYaml`` (the compiled
     YAML after template expansion), ``templateParameters``, and a cleaner
     state/result enum pair (``PipelineRunState`` + ``PipelineRunResult``).
-    It is also the *natural companion to Pipeline* — obtaining a run through
+    It is also the *natural companion to Pipeline* - obtaining a run through
     ``pipeline.iter_runs()`` returns a ``PipelineRun``, while navigating via
     ``project.pipelines.iter_builds()`` returns a
     :class:`~pyado.oop.pipelines.build.Build`.
@@ -110,24 +110,24 @@ class PipelineRun:
 
     @property
     def pipeline(self) -> "Pipeline":
-        """Pipeline this run belongs to — zero-cost."""
+        """Pipeline this run belongs to - zero-cost."""
         return self._pipeline
 
     @property
     def org(self) -> "Organization":
-        """Organisation this run belongs to — zero-cost."""
+        """Organisation this run belongs to - zero-cost."""
         return self._pipeline.org
 
     @property
     def project(self) -> "Project":
-        """Project this run belongs to — zero-cost."""
+        """Project this run belongs to - zero-cost."""
         return self._pipeline.project
 
     @property
     def api_call(self) -> ApiCall:
         """Project-level API call for direct use with pyado.raw pipeline functions.
 
-        ADO's Pipelines REST API has no run-scoped base URL — every run
+        ADO's Pipelines REST API has no run-scoped base URL - every run
         endpoint is project-scoped (``{org}/{project}/_apis/pipelines/…``),
         with ``pipelineId`` and ``runId`` passed as additional path segments
         by the raw functions themselves.  Returning the project-level call is
@@ -182,7 +182,7 @@ class PipelineRun:
         Args:
             state: Optional status filter (e.g.
                 ``PipelineApprovalStatus.PENDING``).  When ``None``, approvals
-                in all states are returned — subject to the endpoint's
+                in all states are returned - subject to the endpoint's
                 250-row cap across the whole project, so pass a *state*
                 whenever the caller only cares about one status.
 
@@ -211,10 +211,10 @@ class Pipeline:
     stored as a YAML file in a repository (or as a classic GUI definition).
     It is exposed by two APIs:
 
-    * **Pipelines v2 API** — ``pipelines/{id}`` (docs:
+    * **Pipelines v2 API** - ``pipelines/{id}`` (docs:
       `pipelines/Pipelines <https://learn.microsoft.com/rest/api/azure/devops/pipelines/pipelines>`_).
       This class uses this surface.
-    * **Build API** — ``build/definitions/{id}`` — older surface with more
+    * **Build API** - ``build/definitions/{id}`` - older surface with more
       fields (triggers, retention, variables), represented as
       :class:`~pyado.raw.PipelineDefinitionInfo`.
 
@@ -224,7 +224,7 @@ class Pipeline:
     :class:`PipelineRun` objects and owns resource-permission management
     (:meth:`authorize_resource`).  Caching through the service guarantees
     that ``build.pipeline is other_build.pipeline`` when both were produced
-    by the same definition — even if the two ``Build`` objects were obtained
+    by the same definition - even if the two ``Build`` objects were obtained
     from different call paths.  The ``id`` and ``name`` are always known
     (embedded in :class:`~pyado.raw.BuildDetails`), so a ``Pipeline``
     wrapper is available with zero API calls as soon as a ``Build`` is
@@ -273,12 +273,12 @@ class Pipeline:
 
     @property
     def id(self) -> int:
-        """Numeric pipeline ID — always known, no API call."""
+        """Numeric pipeline ID - always known, no API call."""
         return self._id
 
     @property
     def name(self) -> str:
-        """Pipeline name — always known, no API call."""
+        """Pipeline name - always known, no API call."""
         return self._name
 
     @property
@@ -299,12 +299,12 @@ class Pipeline:
 
     @property
     def project(self) -> "Project":
-        """Project this pipeline belongs to — zero-cost."""
+        """Project this pipeline belongs to - zero-cost."""
         return self._project
 
     @property
     def org(self) -> "Organization":
-        """Organisation this pipeline belongs to — zero-cost."""
+        """Organisation this pipeline belongs to - zero-cost."""
         return self._project.org
 
     # ------------------------------------------------------------------
@@ -462,7 +462,7 @@ class Pipeline:
     ) -> PipelineResourcePermissions:
         """Authorize (or de-authorize) a resource for this pipeline.
 
-        Note: ADO pipeline permission grants are **additive** — this call can
+        Note: ADO pipeline permission grants are **additive** - this call can
         never remove an authorization that was granted by another pipeline or
         via the portal.  Read the current permissions from ADO before deciding
         to call this method.

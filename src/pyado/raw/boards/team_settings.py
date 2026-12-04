@@ -1,4 +1,4 @@
-"""Azure DevOps Work API — team settings, iterations, and field values."""
+"""Azure DevOps Work API - team settings, iterations, and field values."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 

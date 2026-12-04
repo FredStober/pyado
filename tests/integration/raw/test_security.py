@@ -76,7 +76,7 @@ def test_namespace_acl_write_roundtrip(
         pytest.skip(reason="no resolvable identity to build an ACE for")
 
     namespace_id = names["library"]
-    group_name = f"_smoke_{uuid.uuid4().hex[:6]}"
+    group_name = f"pyado-it-{uuid.uuid4().hex[:6]}"
     project_ref = raw.VariableGroupProjectReference.model_validate(
         {
             "projectReference": {"id": str(project.id), "name": project.name},

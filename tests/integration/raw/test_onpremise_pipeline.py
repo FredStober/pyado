@@ -3,9 +3,11 @@
 # SPDX-License-Identifier: MIT
 
 import base64
+import contextlib
 import json
 import random
 import time
+from collections.abc import Generator
 from uuid import UUID
 
 import pytest
@@ -13,6 +15,7 @@ import pytest
 from pyado import (
     AzureDevOpsAuthError,
     AzureDevOpsBadRequestError,
+    AzureDevOpsError,
     JobEventName,
     JobEventResult,
     PipelineApprovalStatus,
@@ -55,11 +58,29 @@ def _extract_variables_from_log(log_lines: list[str]) -> dict[str, str]:
     return {}
 
 
+@contextlib.contextmanager
+def _cancel_on_exit(build_api_call: raw.ApiCall) -> Generator[None]:
+    """Cancel the triggered run when the block ends, even if it failed.
+
+    Yields:
+        Nothing; the block runs while the build is live.
+    """
+    try:
+        yield
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            raw.patch_build(build_api_call, raw.BuildStatus.CANCELLING)
+
+
 def _wait_for_and_approve(
     project_api_call: raw.ApiCall,
-    existing_approval_ids: set[raw.ApprovalId],
+    build_id: raw.BuildId,
 ) -> raw.PipelineApproval | None:
-    """Poll for a new pending approval and approve it; return the approval."""
+    """Poll for the pending approval of build *build_id* and approve it.
+
+    Only approvals that belong to *build_id* are touched, so a concurrent run
+    of another pipeline is never approved by accident.
+    """
     console.print("  waiting for ManualValidation approval (up to 2 min)...")
     new_approval: raw.PipelineApproval | None = None
     approval_deadline = time.monotonic() + 120.0
@@ -69,7 +90,7 @@ def _wait_for_and_approve(
                 project_api_call, state=raw.PipelineApprovalStatus.PENDING
             )
         )
-        new = [a for a in pending if a.id not in existing_approval_ids]
+        new = [a for a in pending if a.build_id == build_id]
         if new:
             new_approval = new[0]
             break
@@ -204,7 +225,7 @@ def _run_agent_phase(
     )
 
     plan_api_call = raw.get_plan_api_call(agent_project_api_call, hub_name, plan_id)
-    raw.post_new_log(plan_api_call, f"logs\\pyado-smoke-{rng.randint(0, 99999)}")
+    raw.post_new_log(plan_api_call, f"logs\\pyado-it-{rng.randint(0, 99999)}")
     job_api_call_result = raw.get_job_api_call(
         agent_project_api_call, hub_name, plan_id, timeline_id, job_id
     )
@@ -247,21 +268,16 @@ def test_onpremise_pipeline(
     build_api_call = raw.get_build_api_call(project_api_call, run_id)
     console.print(f"  triggered onpremise run #{run_id}")
 
-    # Stage 1 is ManualValidation — poll for the new pending approval and approve it.
-    existing_approval_ids = {
-        a.id
-        for a in raw.iter_approvals(
-            project_api_call, state=raw.PipelineApprovalStatus.PENDING
-        )
-    }
-    _wait_for_and_approve(project_api_call, existing_approval_ids)
+    # Stage 1 is ManualValidation — approve the approval of *this* run only.
+    with _cancel_on_exit(build_api_call):
+        _wait_for_and_approve(project_api_call, run_id)
 
-    print_record = _poll_print_step_record(build_api_call)
-    if not print_record:
-        return
+        print_record = _poll_print_step_record(build_api_call)
+        if not print_record:
+            return
 
-    log_id: raw.BuildLogId = print_record.log.id  # type: ignore[union-attr]
-    console.print(f"  log id: {log_id}")
+        log_id: raw.BuildLogId = print_record.log.id  # type: ignore[union-attr]
+        console.print(f"  log id: {log_id}")
 
-    log_bytes = build_api_call.get_raw("logs", log_id, version="7.1")
-    _run_agent_phase(project_api_call, rng, log_id, log_bytes, print_record)
+        log_bytes = build_api_call.get_raw("logs", log_id, version="7.1")
+        _run_agent_phase(project_api_call, rng, log_id, log_bytes, print_record)

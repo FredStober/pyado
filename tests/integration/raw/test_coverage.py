@@ -12,7 +12,18 @@ from pyado import raw
 #   get_session        — low-level transport helper, not an ADO endpoint
 #   AdoUrl             — type alias / constructor, not an endpoint function
 #   delete_secure_file — destructive; no safe smoke-test without prior upload
-_RAW_COVERAGE_SKIP: frozenset[str] = frozenset(["delete_secure_file"])
+#   post_user_entitlement / patch_user_entitlement — change the licence of real
+#       users; there is no throwaway user to exercise them on
+#   patch_pipeline_permission — needs a throwaway pipeline; exercised through
+#       Pipeline.authorize_resource in tests/integration/oop/test_pipeline_write.py
+_RAW_COVERAGE_SKIP: frozenset[str] = frozenset(
+    [
+        "delete_secure_file",
+        "patch_pipeline_permission",
+        "post_user_entitlement",
+        "patch_user_entitlement",
+    ]
+)
 
 
 def check_raw_coverage(smoke_test_dir: pathlib.Path) -> None:
