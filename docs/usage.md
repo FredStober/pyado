@@ -45,10 +45,10 @@ showing the code.
 [Notifications](#notification-subscriptions) ·
 [Security namespaces and ACLs](#security-namespaces-and-acls) ·
 [Group membership](#group-membership-vssps-graph) ·
-[Classification nodes](#classification-nodes-areas-and-iterations--raw-api) ·
-[Board configuration](#board-configuration--raw-api) ·
-[Team settings](#team-settings--raw-api) ·
-[Policy configuration](#policy-configuration--raw-api) ·
+[Classification nodes](#classification-nodes-areas-and-iterations---raw-api) ·
+[Board configuration](#board-configuration---raw-api) ·
+[Team settings](#team-settings---raw-api) ·
+[Policy configuration](#policy-configuration---raw-api) ·
 [Process info](#process-info) ·
 [Process templates](#process-templates)
 
