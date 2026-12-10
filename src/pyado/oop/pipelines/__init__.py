@@ -8,6 +8,11 @@ object - plus re-exports of all resource classes in this sub-package.
 # SPDX-License-Identifier: MIT
 
 from pyado.oop.pipelines.agent import Agent, AgentPool, AgentQueue
+from pyado.oop.pipelines.agent_session import (
+    AgentJob,
+    AgentMessageEnvelope,
+    AgentSession,
+)
 from pyado.oop.pipelines.build import Build
 from pyado.oop.pipelines.build_tests import CodeCoverage, TestResult, TestRun
 from pyado.oop.pipelines.environment import Environment
@@ -28,8 +33,11 @@ from pyado.oop.settings.service_endpoint import ServiceEndpoint
 
 __all__ = [
     "Agent",
+    "AgentJob",
+    "AgentMessageEnvelope",
     "AgentPool",
     "AgentQueue",
+    "AgentSession",
     "Build",
     "CodeCoverage",
     "Environment",

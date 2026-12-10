@@ -495,7 +495,10 @@ class Build:
         job, the service adds an entry derived from the files.
 
         Args:
-            files: Line status per source file (absolute agent paths).
+            files: Line status per source file.  Each path must be absolute
+                (or start with ``./``) and end in a file path of the build's
+                repository, e.g. ``/any/prefix/src/pkg/mod.py``; see
+                :class:`pyado.FileCoverage`.
             label: Figure label; the service renames ``line`` to ``Lines``.
         """
         raw.publish_code_coverage(

@@ -63,9 +63,12 @@ Quick start::
 __all__ = [
     "AddFile",
     "Agent",
+    "AgentJob",
+    "AgentMessageEnvelope",
     "AgentPool",
     "AgentQueue",
     "AgentQueueId",
+    "AgentSession",
     "Area",
     "AzureDevOpsService",
     "BasePolicyModel",
@@ -140,6 +143,11 @@ from pyado.oop.overview.dashboard import Dashboard
 from pyado.oop.overview.wiki import Wiki
 from pyado.oop.pipelines import PipelineLibrary, ProjectPipelines
 from pyado.oop.pipelines.agent import Agent, AgentPool, AgentQueue
+from pyado.oop.pipelines.agent_session import (
+    AgentJob,
+    AgentMessageEnvelope,
+    AgentSession,
+)
 from pyado.oop.pipelines.build import Build
 from pyado.oop.pipelines.build_tests import CodeCoverage, TestResult, TestRun
 from pyado.oop.pipelines.environment import Environment

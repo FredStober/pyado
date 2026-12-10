@@ -514,6 +514,7 @@ class ApiCall(BaseModel):
         version: str | None = None,
         json: Any = None,
         data: Any = None,
+        extra_headers: dict[str, str] | None = None,
     ) -> Any:
         """Helper function to interact with the Azure DevOps API via POST.
 
@@ -521,7 +522,9 @@ class ApiCall(BaseModel):
             The parsed API response.
         """
         api_call = self.build_call(*args, parameters=parameters, version=version)
-        return ApiCall._request("POST", api_call, json=json, data=data)
+        return ApiCall._request(
+            "POST", api_call, json=json, data=data, extra_headers=extra_headers
+        )
 
     def patch(
         self,

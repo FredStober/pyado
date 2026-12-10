@@ -7,7 +7,7 @@ import time
 import uuid
 from collections.abc import Generator
 
-from pyado.oop import Pipeline, Project, Repository
+from pyado.oop import AgentQueue, Pipeline, Project, Repository
 from pyado.raw import BuildStatus
 from tests.integration.raw._support import console
 
@@ -16,12 +16,24 @@ _FINISH_WAIT_SECONDS = 120
 
 
 @contextlib.contextmanager
-def scratch_pipeline(proj: Project, repo: Repository) -> Generator[Pipeline]:
+def scratch_pipeline(
+    proj: Project,
+    repo: Repository,
+    *,
+    yaml: str = _YAML,
+    queue: AgentQueue | None = None,
+) -> Generator[Pipeline]:
     """Create a throwaway YAML pipeline; cancel its builds and delete it on exit.
 
     The definition is deleted only when every build of it has completed:
     deleting a definition under a running build leaves the build
     ``cancelling`` for 16-85 minutes, so otherwise a leftover is reported.
+
+    Args:
+        proj: Project that owns the pipeline.
+        repo: Repository that holds the YAML file.
+        yaml: Pipeline YAML; a single ``echo`` step by default.
+        queue: Agent queue of the definition; the project's first by default.
 
     Yields:
         The throwaway pipeline.
@@ -39,12 +51,13 @@ def scratch_pipeline(proj: Project, repo: Repository) -> Generator[Pipeline]:
     repo.create_branch(branch, head.sha)
     pipeline: Pipeline | None = None
     try:
-        repo.commit_file_upsert(branch, yaml_path, _YAML, "pyado-it: scratch yaml")
+        repo.commit_file_upsert(branch, yaml_path, yaml, "pyado-it: scratch yaml")
         pipeline = proj.pipelines.create_pipeline(
             f"pyado-it-scratch-{suffix}",
             repository=repo,
             yaml_path=yaml_path,
             branch=branch,
+            queue=queue,
         )
         yield pipeline
     finally:

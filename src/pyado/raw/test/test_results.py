@@ -760,11 +760,22 @@ class FileCoverage(AdoBaseModel):
     ``line_coverage_status`` maps a line number (as text) to ``"covered"``,
     ``"notCovered"`` or ``"partiallyCovered"``.
 
-    ``file_path`` must be the **absolute path on the agent** of a file that the
-    build checked out (for example ``/home/runner/work/1/s/src/shop/cart.py``;
-    ``Build.SourcesDirectory`` plus the repository path).  A repository-relative
-    path, or an absolute path of a file that is not in the checkout, still fills
-    the **Details** tab but leaves **Files** empty (measured).
+    What the **Files** tab needs from ``file_path`` (measured on 19 builds, none
+    of which checked out sources; the build's repository held ``src/shop/cart.py``):
+
+    * The path must be **absolute** (``/...``) or start with ``./``.  A bare
+      repository-relative path such as ``src/shop/cart.py`` leaves Files empty.
+    * It must **end in the path of a file in the build's repository**, counted
+      from a top-level directory: ``src/shop/cart.py``.  The part in front is
+      ignored, so an agent path (``/home/runner/work/1/s/src/shop/cart.py``), a
+      ``CodeBuild`` path, an unrelated prefix or a Windows path all work.  A
+      partial tail (``/x/shop/cart.py``) or a bare file name matches nothing.
+    * Entries that match no repository file are dropped without an error; the
+      **Details** tab still counts them.
+    * The folder tree shows the matched tail as posted (the case is kept).
+
+    No checkout and no agent job is needed: a build with only a server job fills
+    Files the same way.
     """
 
     file_path: str
@@ -808,9 +819,9 @@ def post_code_coverage(
 
     * A PAT works.  The answer is HTTP 204.
     * The figures read ``completed`` / label ``line``.  When the build **ends
-      after it ran an agent job**, the service finalises them (``finalized``,
-      label ``Lines``) a few seconds later.  A build that is cancelled before any
-      job ran is never finalised.
+      after it ran a job** (an agent job or a server-only job), the service
+      finalises them (``finalized``, label ``Lines``) a few seconds later.  A
+      build that is cancelled before any job ran is never finalised.
     * On their own the figures do **not** fill the Code Coverage tab: it needs
       the per-file data of :func:`post_file_coverage` as well; use
       :func:`publish_code_coverage` for both.
@@ -898,12 +909,15 @@ def publish_code_coverage(
     shortly after).  What it fills, measured against a live organisation:
 
     * **Details** (percentage, line counts, a table per file) and the Code
-      Coverage tab's sub-tabs: when the build has run an **agent job** and ended
-      normally (a build cancelled before a job ran is never finalised).
-    * **Files** (a folder tree with per-folder coverage): additionally the build
-      must have **checked out the sources** (``checkout: self``; with
-      ``checkout: none`` the tab stays empty), and every ``file_path`` must be
-      the absolute agent path of a checked-out file (see :class:`FileCoverage`).
+      Coverage tab's sub-tabs: when the build has run a **job** and ended
+      normally (a build cancelled before a job ran is never finalised).  An agent
+      job is not needed: a build with only a server job is finalised too.
+    * **Files** (a folder tree with per-folder coverage): no checkout and no
+      agent job is needed; what counts is ``file_path``.  It must be absolute (or
+      start with ``./``) and end in the path of a file in the build's repository,
+      counted from a top-level directory (see :class:`FileCoverage`).  Relative
+      paths, partial tails and files that are not in the repository leave the
+      tree empty or incomplete while Details still counts them.
     * The Summary page's **"N % covered"** next to "Tests and coverage": only
       when the build also has a test run with results; without one it reads
       "Get started".

@@ -8,6 +8,16 @@ import pyado
 import pyado.raw
 
 _NAMES = [
+    "AgentJobRequestMessage",
+    "AgentRegistration",
+    "AgentSessionInfo",
+    "JobRequestResult",
+    "generate_agent_keypair",
+    "post_agent",
+    "post_agent_session",
+    "get_agent_message",
+    "delete_agent_message",
+    "patch_job_request",
     "AzureDevOpsError",
     "AzureDevOpsNotFoundError",
     "AceEntry",

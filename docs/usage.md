@@ -2128,15 +2128,17 @@ Notes:
 * `build.iter_test_runs()` skips deleted runs (the API still lists them with
   state `"255"`, and reading them answers 404); pass `include_deleted=True` to
   see them and use `run.is_deleted` to tell them apart.
-* When a build that ran an agent job ends, the service finalises the coverage
-  (`status` becomes `finalized`) and, if per-file coverage was posted, may add an
-  entry **without a pair** whose figure is derived from the files (label `Lines`).
-  The portal's selector listed only that entry (measured).
+* When a build that ran a job ends (an agent job or a server-only job), the
+  service finalises the coverage (`status` becomes `finalized`) and, if per-file
+  coverage was posted, may add an entry **without a pair** whose figure is derived
+  from the files (label `Lines`).  The portal's selector listed only that entry
+  (measured).
 * The Tests tab shows one row per run with its result count (`(2/2)`).  A run
   without results was not listed, and the summary counted only the completed
   runs.
-* The Code Coverage tab shows nothing for a build that ended without running an
-  agent job, although the API still returns the entries.
+* The Code Coverage tab shows nothing for a build that ended without running any
+  job (for example one cancelled while queued), although the API still returns the
+  entries.  A build with only a server job shows it.
 
 Task summaries (the Extensions tab) are written with
 `build.add_summaries(record_id, {"name.md": "markdown"})` (record ids from `build.find_task`)
@@ -2439,16 +2441,22 @@ What to expect:
   test-results service) and then the figures (`post_code_coverage`).  What it fills
   depends on the build:
   * **Details** (percentage, line counts, a table per file) and the sub-tabs: call
-    it **while the build runs** and let the build end **after an agent job ran**
-    (the service then finalises the figures, label `line` becomes `Lines`).  A
-    build that is cancelled before a job ran is never finalised.
-  * **Files** (a folder tree): the build must also have **checked out the sources**
-    (`checkout: self`), and every `FileCoverage.file_path` must be the **absolute
-    agent path of a checked-out file** (`/home/runner/work/1/s/src/pkg/mod.py`).
-    The coverage service maps the blob to the checkout itself.  With a
-    repository-relative path, a path that is not in the checkout, or
-    `checkout: none`, Files stays "No code coverage data available" while Details
-    still works.
+    it **while the build runs** and let the build end **after a job ran** (an agent
+    job or a server-only job; the service then finalises the figures, label `line`
+    becomes `Lines`).  A build that is cancelled before a job ran is never
+    finalised.
+  * **Files** (a folder tree): no checkout and no agent job is needed; what counts
+    is `FileCoverage.file_path` (measured on 19 builds, all `checkout: none` or
+    server-only):
+    * it must be **absolute** (`/...`) or start with `./`; a bare relative path
+      (`src/shop/cart.py`) leaves Files empty;
+    * it must **end in the path of a file in the build's repository**, counted
+      from a top-level directory (`src/shop/cart.py`).  The prefix in front is
+      ignored: an agent path, a CodeBuild path (`/codebuild/output/.../src/shop/cart.py`),
+      an unrelated prefix and a Windows path all work.  A partial tail
+      (`/x/shop/cart.py`) or a bare file name matches nothing;
+    * entries that match no repository file are dropped without an error (Details
+      still counts them), and the tree keeps the case as posted.
   * The Summary page's **"N % covered"** (next to "N % passed") needs a **test run
     with results** in the build (`post_test_run` and `post_test_results`); without
     one the block reads "Get started", also for the official task.
@@ -3059,6 +3067,50 @@ queues = list_agent_queues(api)  # list variant
 
 queue = get_agent_queue(api, queue_id)
 ```
+
+### Writing a self-hosted agent
+
+pyado covers the **agent protocol** (registration, authentication, the message
+long-poll, job lock and result) but not task execution: running the steps and
+reporting their progress is up to your code.  Progress goes through
+`TimelineSession` or the plan/timeline/log calls in `pyado.raw`.
+
+The protocol is undocumented; it follows the open-source
+`microsoft/azure-pipelines-agent` and has only been exercised against mocks.
+Verify against a throw-away pool before relying on it.
+
+```python
+from pathlib import Path
+
+from pyado import AgentSession, JobRequestResult
+from pyado.raw import generate_agent_keypair, private_key_from_pem, private_key_to_pem
+
+pool = org.get_agent_pool("my-self-hosted-pool")
+
+# One-time: register with a PAT that may manage the pool, keep the key.
+key = generate_agent_keypair()
+registration = pool.register_agent("my-agent", key, labels=["gpu"])
+Path("agent.pem").write_text(private_key_to_pem(key))
+# registration.id, registration.authorization.client_id: store them as well.
+
+# Every start: authenticate as the agent (not with the PAT) and poll.
+with AgentSession.open(pool, registration, key) as session:
+    for job in session.iter_jobs():  # blocks; empty long-polls are skipped
+        plan = job.message.plan  # plan / timeline ids for progress reporting
+        try:
+            run_steps(job.message)  # your code; call job.renew() every few minutes
+            job.finish(JobRequestResult.SUCCEEDED)
+        except Exception:
+            job.finish(JobRequestResult.FAILED)
+            raise
+
+pool.delete_agent(registration.id)  # unregister
+```
+
+`job.message` exposes the typed key fields; everything else the server sends
+(`steps`, `variables`, `resources`, ...) is in `job.message.model_extra`.
+Other message types (for example cancellation) are available through
+`session.iter_messages()`.  `cryptography` is a required dependency.
 
 ---
 
