@@ -51,7 +51,7 @@ readme = "README.md"
 # only ships fixed releases (>=3.0.2) for Python >=3.11.5; older patch
 # releases would be locked to the vulnerable soupsieve 2.10.
 requires-python = ">=3.11.5"
-version = "0.16.2"
+version = "0.16.3"
 
 [project.optional-dependencies]
 azure = ["azure-core>=1.41.0"]

@@ -1117,7 +1117,7 @@ dependencies = [
 ]
 name = "pyado"
 source = { editable = "." }
-version = "0.16.2"
+version = "0.16.3"
 
 [package.dev-dependencies]
 dev = [
