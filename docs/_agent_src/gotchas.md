@@ -1,7 +1,7 @@
 ## Gotchas
 
-General behaviour of the library and of ADO (each point was checked against the
-code).  Gotchas 11 onwards are the measured timeline facts.
+General behaviour of the library and of ADO.  Gotchas 11 onwards cover the
+timeline.
 
 1. **Variable group updates need the project references.**  A
    `VariableGroupUpdateRequest` must carry `variable_group_project_references`

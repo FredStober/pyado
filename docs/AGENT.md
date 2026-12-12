@@ -4,8 +4,7 @@ Reference for the pyado package, **generated from the code** by
 `scripts/gen_agent_md.py` (do not edit `docs/AGENT.md` by hand; edit the
 fragments in `docs/_agent_src/` or the docstrings, then regenerate).  Every
 signature, model field and enum value below is read from the installed package,
-so it cannot drift.  The prose sections (errors, gotchas) are hand-written and
-were checked against the code when this file was generated.
+so it cannot drift.  The prose sections (errors, gotchas) are hand-written.
 
 ---
 
@@ -82,7 +81,7 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.16.3 by `scripts/gen_agent_md.py`: 67 OOP names, 829 raw names, 549 names at the top level.
+Generated from pyado 0.16.4 by `scripts/gen_agent_md.py`: 67 OOP names, 829 raw names, 549 names at the top level.
 
 ---
 
@@ -3223,8 +3222,8 @@ exhausted 429 still surfaces as `AzureDevOpsThrottledError`.
 
 ## Gotchas
 
-General behaviour of the library and of ADO (each point was checked against the
-code).  Gotchas 11 onwards are the measured timeline facts.
+General behaviour of the library and of ADO.  Gotchas 11 onwards cover the
+timeline.
 
 1. **Variable group updates need the project references.**  A
    `VariableGroupUpdateRequest` must carry `variable_group_project_references`
@@ -3317,11 +3316,11 @@ code).  Gotchas 11 onwards are the measured timeline facts.
     Call `TimelineSession.finish` on each child first.
 
 17. **The `System.AccessToken` expires at issue time + the issuing job's
-    `timeoutInMinutes` + 15 minutes** (measured on agent jobs), not after a
+    `timeoutInMinutes` + 15 minutes**, not after a
     fixed ~20 minutes.  The
     token is a JWT with two expiries: the top-level `exp` (about 24 h 5 min)
-    and a nested `xms_attr.<id>.ado_exp`; the nested one governs.  Measured
-    for timeouts of 1/2/5/10/20/40/60 minutes: 16/17/20/25/35/55/75 minutes.
+    and a nested `xms_attr.<id>.ado_exp`; the nested one governs.
+    Timeouts of 1/2/5/10/20/40/60 minutes give 16/17/20/25/35/55/75 minutes.
     The default 60-minute timeout therefore gives about 75 minutes.  Decode
     the nested claim (recursively) to read it; a top-level-only decode misses
     it.

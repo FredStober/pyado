@@ -18,7 +18,10 @@ dev = [
 docs = [
   "furo>=2024.1.29",
   "myst-parser>=4.0.0",
-  "sphinx>=8.2.3"
+  "sphinx>=8.2.3",
+  "sphinx-copybutton>=0.5.2",
+  "sphinx-design>=0.8.0",
+  "sphinxcontrib-mermaid>=2.1.1"
 ]
 
 [project]
@@ -51,7 +54,7 @@ readme = "README.md"
 # only ships fixed releases (>=3.0.2) for Python >=3.11.5; older patch
 # releases would be locked to the vulnerable soupsieve 2.10.
 requires-python = ">=3.11.5"
-version = "0.16.4"
+version = "0.16.5"
 
 [project.optional-dependencies]
 azure = ["azure-core>=1.41.0"]

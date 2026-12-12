@@ -2,6 +2,22 @@
 
 Queue, inspect, cancel and retry builds; timelines, logs, artifacts and tests.
 
+The `Build` object is the entry point for everything that hangs off a build.
+The first part of this page uses the OOP layer; the [Raw API](#raw-api)
+section shows the underlying functions.
+
+```{mermaid}
+flowchart LR
+    B["Build"] --> TL["Timeline records<br/>(stages, jobs, tasks)"]
+    B --> L["Logs"]
+    B --> A["Artifacts"]
+    B --> TR["Test runs"]
+    TR --> RES["Test results"]
+    B --> CC["Code coverage"]
+    B --> SUM["Task summaries"]
+    B --> WI["Work items"]
+```
+
 ## Build
 
 ```python
@@ -43,9 +59,7 @@ build.refresh()
 # Lifecycle
 build.cancel()
 build.cancel_run()  # cancel via Pipelines v2; returns PipelineRunInfo
-# A build stuck in "cancelling" (agent gone) completes when the cancel request
-# is sent a second time; force_cancel() re-reads the build and sends it again.
-build.force_cancel()
+build.force_cancel()  # see the note below
 
 # Records of an EARLIER attempt of a retried stage/job live in a sub-timeline
 # (they are no longer in the root timeline); follow previous_attempts:
@@ -59,10 +73,7 @@ if retried is not None:
 build.retry_stage("deploy", force_all_jobs=True)
 build.cancel_stage("deploy")
 
-# Retention leases and deleting a build.  A *successful* run holds two
-# leases (failed or canceled runs none); ADO refuses to delete a build while
-# leases exist (HTTP 400 TF900561) or while it runs (HTTP 403).  Only remove
-# leases of builds you own.
+# Retention leases and deleting a build (see the warning below)
 for lease in build.iter_leases():
     print(lease.lease_id, lease.owner_id)
 build.delete(remove_leases=True)
@@ -114,8 +125,19 @@ for wi in build.iter_work_items_between(older_build, top=50):
     print(wi.title)
 ```
 
+:::{note}
+A build stuck in "cancelling" (agent gone) completes when the cancel request is
+sent a second time; `force_cancel()` re-reads the build and sends it again.
+:::
+
+:::{warning}
+A *successful* run holds two retention leases (failed or canceled runs none).
+ADO refuses to delete a build while leases exist (HTTP 400 TF900561) or while it
+runs (HTTP 403).  Only remove leases of builds you own.
+:::
+
 To report progress of an external task into a build's timeline, see
-`TimelineSession` below.
+[Pipeline task callbacks](task-callbacks.md) (`TimelineSession`).
 
 ## Raw API
 
@@ -183,6 +205,9 @@ for artifact in iter_build_artifacts(build_api):
 Tags on a build are free-form strings, useful for marking release candidates
 or flagging builds for further processing:
 
+::::{tab-set}
+
+:::{tab-item} Raw API
 ```python
 from pyado.raw import put_build_tag, iter_build_tags, delete_build_tag
 
@@ -191,13 +216,35 @@ for tag in iter_build_tags(build_api):
     print(tag)
 delete_build_tag(build_api, "release-candidate")
 ```
+:::
+
+:::{tab-item} OOP
+```python
+build.add_tag("release-candidate")
+for tag in build.iter_tags():
+    print(tag)
+build.remove_tag("release-candidate")
+```
+:::
+
+::::
 
 #### Test runs and code coverage
 
 The build page's **Tests** and **Code Coverage** tabs map onto three classes.
 A build can have **many test runs** (for example one per matrix job).  The
 coverage is written without a flavor/platform pair, as the real publish task
-does (see the note below):
+does (see the notes below).
+
+```{mermaid}
+flowchart LR
+    B["Build"] -->|"iter_test_runs()"| R["TestRun<br/>(many per build)"]
+    R -->|"iter_results()"| T["TestResult<br/>(id unique per run)"]
+    B -->|"iter_test_results()"| T
+    B -->|"iter_code_coverage()"| C["CodeCoverage"]
+    R -.-> TT["Tests tab"]
+    C -.-> CT["Code Coverage tab"]
+```
 
 ```python
 build = project.pipelines.get_build(2482)
@@ -213,21 +260,23 @@ for entry in build.iter_code_coverage():  # CodeCoverage
 all_results = build.list_test_results()  # flat, like the Tests tab
 ```
 
-Notes:
+:::{important}
+**There is no flavor/platform argument, on purpose.** Azure DevOps stores a
+flavor ("build configuration") and platform on test runs and on coverage, but
+it cannot show them: the Tests tab groups by run name and never displays the
+pair, and the Code Coverage tab's selector lists only "empty | empty", even for
+builds where the API holds other pairs.  The real `PublishTestResults@2` can tag
+its runs, but the real `PublishCodeCoverageResults@2` has no such input and
+writes only the empty pair.  Using pairs can cause finalisation problems:
+coverage written **only** under non-empty pairs can stay `inProgress` for a long
+time (many minutes), while a build with an empty-pair entry, or without tagged
+runs, finalises within seconds.  Existing builds may still hold entries with a
+pair; `iter_code_coverage` returns them as the API holds them (`entry.flavor`,
+`entry.platform`).
+:::
 
-* **There is no flavor/platform argument, on purpose.** Azure DevOps stores a
-  flavor ("build configuration") and platform on test runs and on coverage, but
-  it cannot show them: the Tests tab groups by run name and never displays the
-  pair, and the Code Coverage tab's selector listed only "empty | empty" in
-  every measured build, including builds where the API held three other pairs.
-  The real `PublishTestResults@2` can tag its runs, but the real
-  `PublishCodeCoverageResults@2` has no such input and writes only the empty
-  pair. Trying to use pairs can cause finalisation problems: in two lab builds
-  with tagged test runs and coverage written **only** under non-empty pairs, the
-  coverage stayed `inProgress` for 15 minutes (polled every 20 s), while the same
-  builds with an empty-pair entry, or without tagged runs, finalised within 30 s.
-  Existing builds may still hold entries with a pair; `iter_code_coverage` returns
-  them as the API holds them (`entry.flavor`, `entry.platform`).
+Details of the Tests and Code Coverage objects:
+
 * `entry.stat("line")` finds a figure by label (case-insensitive prefix, as the
   service renames `line` to `Lines` when the build ends); the server does not
   order the figures.
@@ -238,21 +287,23 @@ Notes:
 * When a build that ran a job ends (an agent job or a server-only job), the
   service finalises the coverage (`status` becomes `finalized`) and, if per-file
   coverage was posted, may add an entry **without a pair** whose figure is derived
-  from the files (label `Lines`).  The portal's selector listed only that entry
-  (measured).
+  from the files (label `Lines`).  The portal's selector lists only that entry.
 * The Tests tab shows one row per run with its result count (`(2/2)`).  A run
-  without results was not listed, and the summary counted only the completed
+  without results is not listed, and the summary counts only the completed
   runs.
-* The Code Coverage tab shows nothing for a build that ended without running any
-  job (for example one cancelled while queued), although the API still returns the
-  entries.  A build with only a server job shows it.
+
+:::{note}
+The Code Coverage tab shows nothing for a build that ended without running any
+job (for example one cancelled while queued), although the API still returns the
+entries.  A build with only a server job shows it.
+:::
 
 Task summaries (the Extensions tab) are written with
 `build.add_summaries(record_id, {"name.md": "markdown"})` (record ids from `build.find_task`)
 and read with `build.iter_summaries()`.  They need the project **id** in the URL; the method
 does that for you.  Coverage is written with `build.publish_code_coverage(files)`
 and a report with `build.publish_coverage_report({...})`.  The portal's Code Coverage view
-showed only the entry derived from the **last** file upload.
+shows only the entry derived from the **last** file upload.
 
 Timeline attachments and the build's file container are on `Build` as well:
 `build.iter_attachments(SUMMARY_ATTACHMENT_TYPE)`, `build.iter_container_items()`

@@ -34,11 +34,11 @@
     Call `TimelineSession.finish` on each child first.
 
 17. **The `System.AccessToken` expires at issue time + the issuing job's
-    `timeoutInMinutes` + 15 minutes** (measured on agent jobs), not after a
+    `timeoutInMinutes` + 15 minutes**, not after a
     fixed ~20 minutes.  The
     token is a JWT with two expiries: the top-level `exp` (about 24 h 5 min)
-    and a nested `xms_attr.<id>.ado_exp`; the nested one governs.  Measured
-    for timeouts of 1/2/5/10/20/40/60 minutes: 16/17/20/25/35/55/75 minutes.
+    and a nested `xms_attr.<id>.ado_exp`; the nested one governs.
+    Timeouts of 1/2/5/10/20/40/60 minutes give 16/17/20/25/35/55/75 minutes.
     The default 60-minute timeout therefore gives about 75 minutes.  Decode
     the nested claim (recursively) to read it; a top-level-only decode misses
     it.

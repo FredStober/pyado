@@ -16,12 +16,10 @@ pipeline = proj.pipelines.create_pipeline(
 )
 
 # Compile the YAML without running it: returns the final YAML with templates
-# expanded.  A template error raises AzureDevOpsBadRequestError.
+# expanded (a template error raises AzureDevOpsBadRequestError).
 final_yaml = pipeline.preview(branch="feature/x", template_parameters={"env": "dev"})
 
-# Delete the definition (False if it was already gone).  Never delete a
-# definition under a running build: the build then stays "cancelling" for
-# 16-85 minutes.  Cancel it and wait for "completed" first.
+# Delete the definition (False if it was already gone); see the warning below.
 pipeline.delete()
 
 pipeline = proj.pipelines.get_pipeline("deploy-prod")  # by name
@@ -60,6 +58,11 @@ for tg in proj.pipelines.iter_task_groups():
 tg = proj.pipelines.get_task_group("my-deploy-steps")
 tg = proj.pipelines.get_task_group_by_id(task_group_uuid)
 ```
+
+:::{warning}
+Never delete a definition under a running build: the build then stays
+"cancelling" for 16-85 minutes.  Cancel it and wait for "completed" first.
+:::
 
 ## Raw API
 

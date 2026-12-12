@@ -10,9 +10,19 @@ extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
     "myst_parser",
+    "sphinxcontrib.mermaid",
+    "sphinx_copybutton",
+    "sphinx_design",
 ]
 autodoc_typehints = "description"
 myst_heading_anchors = 4
+# ```mermaid fences become diagrams; colon fences (:::{note}) and definition
+# lists are enabled for the guides.
+myst_fence_as_directive = ["mermaid"]
+myst_enable_extensions = ["colon_fence", "deflist", "attrs_inline"]
+mermaid_version = "11"
+copybutton_prompt_text = r">>> |\.\.\. |\$ "
+copybutton_prompt_is_regexp = True
 # Hand-written fragments that scripts/gen_agent_md.py copies into docs/AGENT.md.
 exclude_patterns = ["_build", "_agent_src"]
 html_theme = "furo"

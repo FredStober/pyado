@@ -28,8 +28,11 @@ The functions below are the lower-level `pyado.raw` layer, for anything the obje
 
 ### Search
 
+:::{note}
 The ADO Search API uses a separate hostname (`almsearch.dev.azure.com`). Use
-`get_search_api_call` to build the scoped call:
+`get_search_api_call` to build the scoped call.
+:::
+
 
 ```python
 from pyado.raw import (

@@ -2,6 +2,21 @@
 
 Work process templates, work item types, states, fields, rules and behaviors.
 
+A process is an org-level object. An inherited process extends a parent
+process (`parent_process_type_id`) and customises its work item types,
+states, fields, rules and behaviors; projects use one process:
+
+```{mermaid}
+flowchart TD
+    Parent["Parent process<br/>(e.g. Agile)"] -->|"parent_process_type_id"| Proc["Inherited process"]
+    Proc --> WIT["Work item types"]
+    Proc --> Beh["Behaviors<br/>(backlog levels)"]
+    WIT --> St["States"]
+    WIT --> Fl["Fields"]
+    WIT --> Ru["Rules"]
+    Proj["Project"] -.->|"template_type_id"| Proc
+```
+
 ## Process info
 
 `get_process_info` collects composite information about a project's work
@@ -49,8 +64,10 @@ for field in process.project_fields:
     print(field.name, field.reference_name, field.field_type)
 ```
 
-> **OOP shortcut:** `proj.settings.get_process_info()` fetches the template
-> type ID from the project info automatically.
+:::{tip}
+`proj.settings.get_process_info()` fetches the template type ID from the
+project info automatically.
+:::
 
 ## Process templates
 

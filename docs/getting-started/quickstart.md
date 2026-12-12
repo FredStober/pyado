@@ -47,11 +47,13 @@ All five examples above work identically in CI/CD pipelines - the
 `SYSTEM_TEAMFOUNDATIONCOLLECTIONURI` and `SYSTEM_ACCESSTOKEN` variables that
 ADO injects into agent jobs are recognised automatically.
 
+:::{warning}
 The `System.AccessToken` is only valid for a limited time: the job's
 `timeoutInMinutes` plus 15 minutes after the job started (about 75 minutes with
 the default timeout).  After that every call returns HTTP 401.  It is also the
 only credential that can send `TaskCompleted` for an agentless step; see
 [the agent reference](../AGENT.md), quirks 17-19.
+:::
 
 ## Next steps
 

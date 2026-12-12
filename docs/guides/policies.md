@@ -2,6 +2,18 @@
 
 Branch and repository policies, and project-level settings.
 
+A policy configuration pairs a policy type with one or more scopes and the
+type-specific settings. `is_enabled` and `is_blocking` control whether it is
+active and whether it blocks completion.
+
+```mermaid
+flowchart LR
+    Model["Typed policy model<br/>(e.g. MinimumReviewersPolicy)"] -->|to_request| Req[PolicyConfigurationRequest]
+    Req -->|create_policy_configuration| Cfg[Policy configuration]
+    Cfg -->|from_info| Model
+    Scope["scope: PolicyScope / RepoPolicyScope"] --> Model
+```
+
 ## Project settings
 
 ```python
@@ -63,12 +75,14 @@ The same models support round-trip parsing from an existing policy via
 
 Scopes are passed explicitly as a `scope` list:
 
-- `PolicyScope` - branch-level scope (`repository_id` + `ref_name` +
-  `match_kind`).  Build with `PolicyScope(...)` or the helpers
-  `PolicyScope.for_default_branch(repo_id)` and
+`PolicyScope`
+: Branch-level scope (`repository_id` + `ref_name` + `match_kind`).  Build with
+  `PolicyScope(...)` or the helpers `PolicyScope.for_default_branch(repo_id)` and
   `PolicyScope.for_prefix(repo_id, "refs/heads/release")`.
-- `RepoPolicyScope` - repository-level scope (`repository_id` only).
-  Pass `repository_id=None` to target every repository in the project.
+
+`RepoPolicyScope`
+: Repository-level scope (`repository_id` only).  Pass `repository_id=None` to
+  target every repository in the project.
 
 **Branch-scoped models** - target a specific branch (or prefix):
 
@@ -160,10 +174,12 @@ print(policy.minimum_approver_count, policy.reset_on_source_push)
 
 ### Policy configuration - raw API
 
+:::{tip}
 The typed policy model helpers (see [Branch and repository policies](#branch-and-repository-policies))
 are the recommended way to create policies. The raw functions below are useful
 when you need to manage policies programmatically without a typed model, or to
 read/update/delete an existing policy by its numeric ID.
+:::
 
 ```python
 from pyado.raw.repos.policy import (

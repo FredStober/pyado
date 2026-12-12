@@ -2,6 +2,21 @@
 
 Teams, sprint iterations, area paths, boards and team settings.
 
+Area paths and iteration paths are two classification trees owned by the
+project. A team does not own nodes in these trees; it subscribes to some of
+them:
+
+```{mermaid}
+flowchart TD
+    Proj[Project] --> AT["Area tree<br/>(classification nodes)"]
+    Proj --> IT["Iteration tree<br/>(classification nodes)"]
+    Proj --> T[Team]
+    T -->|"team field values<br/>(default + include_children)"| AT
+    T -->|"team iterations<br/>(add_iteration)"| IT
+    T --> B["Boards, columns,<br/>swimlanes, card settings"]
+    T --> S["Team settings<br/>(backlog iteration, working days, ...)"]
+```
+
 ## Team
 
 ```python
@@ -80,6 +95,10 @@ The OOP layer (`proj.boards.create_area`, `proj.boards.create_iteration`, …)
 uses these internally; use the raw functions when you need finer control or
 operate outside the OOP layer.
 
+:::{note}
+Root nodes cannot be deleted - ADO rejects the request.
+:::
+
 ```python
 from pyado.raw.boards.work_item import (
     ClassificationNodeUrlType,
@@ -128,8 +147,12 @@ delete_classification_node(project_api, "Release 2025/Sprint 43", node_type=ITER
 ### Board configuration - raw API
 
 Board columns, swimlanes, and card settings are managed through
-`pyado.raw.boards.board`. All functions require a **team-scoped** `ApiCall`
+`pyado.raw.boards.board`.
+
+:::{important}
+All functions require a **team-scoped** `ApiCall`
 (`…/{project_id}/{team_id}/_apis`).
+:::
 
 ```python
 from pyado.raw.boards.board import (
@@ -169,15 +192,21 @@ settings = get_card_settings(team_api, board_id)
 put_card_settings(team_api, board_id, settings)
 ```
 
-> **OOP shortcut:** `python_ado_board` in the Terraform provider manages all of
-> this as a single resource.
+:::{tip}
+`python_ado_board` in the Terraform provider manages all of this as a single
+resource.
+:::
 
 ### Team settings - raw API
 
 Team work settings (backlog iteration, bugs behaviour, working days, backlog
 visibility, iteration subscriptions, area assignments) are managed through
-`pyado.raw.boards.team_settings`. All functions require a **team-scoped**
-`ApiCall` (`…/{project_id}/{team_id}/_apis`).
+`pyado.raw.boards.team_settings`.
+
+:::{important}
+All functions require a **team-scoped** `ApiCall`
+(`…/{project_id}/{team_id}/_apis`).
+:::
 
 ```python
 from pyado.raw import TeamFieldSettings, TeamFieldValue, get_team_field_settings

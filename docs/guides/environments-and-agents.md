@@ -2,6 +2,14 @@
 
 Environments and approvals, agent pools, agent queues and self-hosted agents.
 
+```{mermaid}
+flowchart LR
+    Pool["Agent pool<br/>(organisation)"] --> Agent["Agent"]
+    Pool -->|"project-facing view"| Queue["Agent queue<br/>(project)"]
+    Queue --> Job["Pipeline job"]
+    Job --> Agent
+```
+
 ## Environments
 
 ```python
@@ -26,15 +34,28 @@ for record in env.iter_deployments(top=10):
     print(record.id, record.result)
 ```
 
-> **Measured 2026-11-27 (Environments tab):** deployment records cannot be
-> written.  `POST` and `PUT` on `environments/{id}/environmentdeploymentrecords`
-> answer "does not support http method".  Only a `deployment:` job fills the
-> list: a new record appears with the build as `owner`, the stage and job name
-> and the times, and the run finishes it.  An environment itself can be created
-> with `POST distributedtask/environments` (`{"name": ..., "description": ...}`,
-> pyado has no wrapper).  A pipeline must be authorised for the environment
-> (`patch_pipeline_permission` with `PipelineResourceType.ENVIRONMENT`) or the
-> deployment job waits at "Checkpoint.Authorization" (`inProgress`) until it is.
+:::{note}
+**Environments tab:** deployment records cannot be written.  `POST` and `PUT` on
+`environments/{id}/environmentdeploymentrecords` answer "does not support http
+method".  Only a `deployment:` job fills the list: a new record appears with the
+build as `owner`, the stage and job name and the times, and the run finishes it.
+An environment itself can be created with `POST distributedtask/environments`
+(`{"name": ..., "description": ...}`, pyado has no wrapper).
+:::
+
+:::{important}
+A pipeline must be authorised for the environment (`patch_pipeline_permission`
+with `PipelineResourceType.ENVIRONMENT`) or the deployment job waits at
+"Checkpoint.Authorization" (`inProgress`) until it is.
+:::
+
+```{mermaid}
+flowchart LR
+    Create["Create environment"] --> Auth["Authorise the pipeline<br/>(ENVIRONMENT resource)"]
+    Auth --> Dep["deployment: job runs"]
+    Dep --> Rec["Deployment record<br/>(owner = build)"]
+    Create -.->|"not authorised"| Wait["Job waits at<br/>Checkpoint.Authorization"]
+```
 
 ## Agent queues (project-scoped)
 
@@ -141,9 +162,31 @@ long-poll, job lock and result) but not task execution: running the steps and
 reporting their progress is up to your code.  Progress goes through
 `TimelineSession` or the plan/timeline/log calls in `pyado.raw`.
 
+:::{warning}
 The protocol is undocumented; it follows the open-source
 `microsoft/azure-pipelines-agent` and has only been exercised against mocks.
 Verify against a throw-away pool before relying on it.
+:::
+
+```{mermaid}
+sequenceDiagram
+    participant Op as Operator (PAT)
+    participant Ag as AgentSession / AgentJob
+    participant ADO as Azure DevOps pool
+    Op->>ADO: pool.register_agent(name, key)
+    Note over Op,ADO: one time, keep the private key
+    Ag->>ADO: AgentSession.open(pool, registration, key)
+    loop iter_jobs() / iter_messages()
+        Ag->>ADO: poll (long-poll)
+        ADO-->>Ag: empty, poll again
+        ADO-->>Ag: job request message
+        Note over Ag: run the steps
+        Ag->>ADO: job.renew() every few minutes
+        Ag->>ADO: job.finish(JobRequestResult)
+    end
+    Ag->>ADO: session closed on leaving the with block
+    Op->>ADO: pool.delete_agent(id)
+```
 
 ```python
 from pathlib import Path
@@ -176,4 +219,37 @@ pool.delete_agent(registration.id)  # unregister
 `job.message` exposes the typed key fields; everything else the server sends
 (`steps`, `variables`, `resources`, ...) is in `job.message.model_extra`.
 Other message types (for example cancellation) are available through
-`session.iter_messages()`.  `cryptography` is a required dependency.
+`session.iter_messages()`.
+
+:::{note}
+`cryptography` is a required dependency.
+:::
+
+### Environment approvals
+
+Approval gates on an environment create approvals that wait for a decision.
+
+```python
+from pyado.raw import iter_approvals, patch_approvals, PipelineApprovalUpdateRequest
+
+# List pending approvals in the project
+for approval in iter_approvals(api):
+    print(approval.id, approval.status, approval.created_on)
+
+# Approve one
+patch_approvals(
+    api,
+    [
+        PipelineApprovalUpdateRequest(
+            approval_id=approval.id,
+            status="approved",
+            comment="Verified in staging, LGTM",
+        )
+    ],
+)
+```
+
+On the OOP layer the same is `proj.pipelines.iter_approvals()`,
+`proj.pipelines.approve(approval.id, comment=...)` and
+`proj.pipelines.reject(approval.id, comment=...)`
+(see [Pipelines](pipelines.md)).

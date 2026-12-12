@@ -2,6 +2,32 @@
 
 Create, review, vote on and complete pull requests.
 
+A pull request is always in one of three states (`PullRequestStatus`). Reviewers
+vote and comment while it is `active`; `complete()` or `abandon()` ends the
+review.
+
+```mermaid
+stateDiagram-v2
+    [*] --> active: create_pull_request
+    active --> completed: complete()
+    active --> abandoned: abandon()
+```
+
+Reviewer votes are `PullRequestVote` values:
+
+| Vote | Value |
+| --- | --- |
+| `APPROVED` | 10 |
+| `APPROVED_WITH_SUGGESTIONS` | 5 |
+| `NO_VOTE` | 0 |
+| `WAITING_FOR_AUTHOR` | -5 |
+| `REJECTED` | -10 |
+
+Thread statuses (`PullRequestThreadStatus`) are `active`, `byDesign`, `closed`,
+`fixed`, `pending`, `unknown` and `wontFix`. Status check states
+(`PullRequestStatusState`) are `error`, `failed`, `notApplicable`, `notSet`,
+`pending` and `succeeded`.
+
 ## Pull Request
 
 ```python
@@ -104,8 +130,10 @@ The functions below are the lower-level `pyado.raw` layer, for anything the obje
 
 #### Scoped API calls
 
+:::{note}
 Most PR functions take either a project-level `ApiCall` or a PR-level one.
-Derive the PR-level call once and reuse it:
+Derive the PR-level call once and reuse it.
+:::
 
 ```python
 import uuid
@@ -145,7 +173,10 @@ commits = list_pull_request_commits(pr_api)  # list variant
 #### Creating and updating PRs
 
 `post_pull_request` creates a PR from a `PullRequestCreateRequest` model.
-Branch names must use the full `"refs/heads/..."` format:
+:::{important}
+In the raw layer, branch names must use the full `"refs/heads/..."` format.
+:::
+
 
 ```python
 from pyado.raw import (
@@ -170,8 +201,10 @@ print(f"PR #{pr.pull_request_id}: {pr.url}")
 patch_pull_request(pr_api, PullRequestUpdateRequest(title="Updated title"))
 ```
 
-> **OOP shortcut:** `repo.create_pull_request(title=..., source_branch="feature/telemetry", target_branch="main")`
-> normalises branch names automatically and accepts plain `"feature/telemetry"` syntax.
+:::{tip}
+**OOP shortcut:** `repo.create_pull_request(title=..., source_branch="feature/telemetry", target_branch="main")`
+normalises branch names automatically and accepts plain `"feature/telemetry"` syntax.
+:::
 
 #### Work items linked to a PR
 
@@ -265,8 +298,10 @@ post_pull_request_thread_comment(
 
 #### Iterations
 
+:::{note}
 An iteration is created every time commits are pushed to the PR source branch.
-Iterations are useful for diffing exactly what changed since the last review:
+Iterations are useful for diffing exactly what changed since the last review.
+:::
 
 ```python
 from pyado.raw import iter_pull_request_iterations, list_pull_request_iterations

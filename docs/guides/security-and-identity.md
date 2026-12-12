@@ -24,8 +24,19 @@ ADO's security model is built on *security namespaces* (e.g. "Git Repositories",
 "Build", "Environment"). Each namespace defines a set of named permission bits and
 holds access control lists (ACLs) keyed by a *security token* string.
 
-> **Scope:** These functions require an **org-root** `ApiCall`
-> (`https://dev.azure.com/{org}`) - not a project-level or `/_apis`-suffixed one.
+```{mermaid}
+flowchart LR
+    NS["Security namespace<br/>(e.g. Git Repositories)"] --> Bits["Permission bits<br/>(get_namespace_actions)"]
+    NS --> Tok["Security token"]
+    Tok --> ACL["ACL"]
+    ACL --> ACE["AceEntry<br/>descriptor, allow, deny"]
+    ACE -.->|"storage key<br/>(resolve via identity lookups)"| Id["Identity / group"]
+```
+
+:::{important}
+**Scope:** These functions require an **org-root** `ApiCall`
+(`https://dev.azure.com/{org}`) - not a project-level or `/_apis`-suffixed one.
+:::
 
 ```python
 from pyado.raw.core.security import (
@@ -146,8 +157,10 @@ delete_graph_membership(
 )
 ```
 
-> `container_descriptor` is the subject descriptor of the target group (starts with
-> `vssgp.`).  Member descriptors for AAD users start with `aad.`.
+| Parameter | Value |
+|---|---|
+| `container_descriptor` | Subject descriptor of the target group (starts with `vssgp.`) |
+| `subject_descriptor` | Member descriptor; for AAD users it starts with `aad.` |
 
 ## Security, boards, team settings and notifications
 

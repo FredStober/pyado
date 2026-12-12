@@ -2,6 +2,21 @@
 
 Repositories, refs, branches, tags, single-file edits and multi-file commits.
 
+```mermaid
+flowchart LR
+    Repo[Repository] --> Refs[Refs]
+    Repo --> Commits[Commits]
+    Refs --> Branches["Branches: refs/heads/..."]
+    Refs --> Tags["Tags: refs/tags/..."]
+    Branches --> Commits
+    Tags --> Commits
+```
+
+Branches and tags are both refs that point at a commit SHA. The OOP layer
+accepts short branch names (`"main"`) and normalises them to the full form
+(`"refs/heads/main"`) that the ADO ref mutation APIs require; names that
+already start with `refs/heads/` are left unchanged.
+
 ## Repository
 
 ```python
@@ -170,13 +185,15 @@ print(content.decode())
 `iter_commit_diff` paginates automatically and skips folder entries, yielding
 only file-level changes.
 
-> **How pagination stops.** The ADO diff endpoint does not return a total count.
-> Instead it sets an `allChangesIncluded` flag in the response when the current
-> page is the last one.  `iter_commit_diff` inspects this flag after each page
-> and stops without issuing a redundant empty request.  Each page request passes
-> a `$skip` offset equal to the total number of entries (including folder entries)
-> seen so far, because ADO counts folders in the offset even though pyado filters
-> them out of the results.
+:::{note}
+**How pagination stops.** The ADO diff endpoint does not return a total count.
+Instead it sets an `allChangesIncluded` flag in the response when the current
+page is the last one.  `iter_commit_diff` inspects this flag after each page
+and stops without issuing a redundant empty request.  Each page request passes
+a `$skip` offset equal to the total number of entries (including folder entries)
+seen so far, because ADO counts folders in the offset even though pyado filters
+them out of the results.
+:::
 
 ```python
 from pyado.raw import get_commit_diff_page
@@ -195,8 +212,10 @@ while True:
         break
 ```
 
-> **OOP shortcut:** `repo.iter_commit_diff("abc123", "def456")` handles
-> pagination and folder filtering automatically.
+:::{tip}
+**OOP shortcut:** `repo.iter_commit_diff("abc123", "def456")` handles
+pagination and folder filtering automatically.
+:::
 
 #### Fetching a single commit
 
@@ -324,6 +343,14 @@ converted to `GitPushChange` for direct use with `post_push`.
 
 #### `make_ref_update` and `ZERO_SHA`
 
+```mermaid
+flowchart LR
+    A[Read current HEAD SHA] --> B["make_ref_update(branch, sha)"]
+    B --> C[post_push]
+    C -->|branch unchanged| D[Push accepted]
+    C -->|branch moved| E[Conflict error: re-read HEAD and retry]
+```
+
 `make_ref_update` builds the ref-update descriptor for a branch. It needs the
 current HEAD SHA because ADO uses *optimistic concurrency* for all ref
 mutations: you tell ADO what SHA you expect the branch to be at right now, and
@@ -341,10 +368,13 @@ current_sha = next(
 ref_update = make_ref_update("main", current_sha)
 ```
 
+:::{note}
 When pushing to a branch that does not yet exist, use `ZERO_SHA` as the
 old commit.  `ZERO_SHA` (`"000...0"`) is git's conventional null SHA meaning
 "this ref does not exist yet" - ADO creates the branch only if it is absent,
-and rejects the push if it already exists:
+and rejects the push if it already exists.
+:::
+
 
 ```python
 from pyado.raw import ZERO_SHA, make_ref_update
@@ -411,8 +441,10 @@ result = post_push(
 print(result.push_id, result.commits[0].commit_id)
 ```
 
-> **OOP shortcut:** `repo.commit("main", "chore: update", [EditFile(...), DeleteFile(...)])` handles
-> fetching the current HEAD SHA and building the `GitPushRequest` automatically.
+:::{tip}
+**OOP shortcut:** `repo.commit("main", "chore: update", [EditFile(...), DeleteFile(...)])` handles
+fetching the current HEAD SHA and building the `GitPushRequest` automatically.
+:::
 
 ### Annotated git tags
 

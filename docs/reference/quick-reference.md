@@ -44,7 +44,8 @@ AzureDevOpsService(
     org: str | None = None,           # bare org name (or AZURE_DEVOPS_ORG / SYSTEM_TEAMFOUNDATIONCOLLECTIONURI)
     org_url: str | None = None,       # full URL, e.g. "https://dev.azure.com/myorg"
     pat: str | None = None,           # personal access token (or AZURE_DEVOPS_EXT_PAT)
-    credential: TokenCredential | None = None,  # azure-identity credential
+    bearer_token: str | None = None,            # pre-acquired OAuth bearer token
+    azure_credentials: TokenCredential | None = None,  # azure-identity credential
     session: requests.Session | None = None,    # custom SSL/trust-store session
 )
 ```

@@ -2,6 +2,18 @@
 
 Fetch, query (WIQL), create, update, tag, comment on, link and attach files to work items.
 
+Every mutation is sent to ADO as a JSON Patch document. The OOP `WorkItem`
+builds the patch from plain arguments, and the raw layer takes the operations
+directly:
+
+```{mermaid}
+flowchart LR
+    A["wi.update(fields)<br/>wi.add_link(...)<br/>wi.add_tag(...)"] -->|builds| B["JsonPatchAdd /<br/>JsonPatchRemove list"]
+    C["raw: patch_work_item(wi_api, ops)"] --> B
+    B -->|"PATCH (JSON Patch)"| D[Azure DevOps]
+    D --> E[Updated WorkItem]
+```
+
 ## WorkItem
 
 ```python
@@ -78,6 +90,33 @@ wi.delete()
 
 # Destroy permanently (skips the Recycle Bin; cannot be undone)
 wi.delete(destroy=True)
+```
+
+### Relation types
+
+`WorkItemRelationType` names the relation strings used by `add_link` and
+returned by `iter_relations`. Hierarchy and dependency links come in forward
+and reverse pairs; adding one side makes ADO show the opposite side on the
+other work item.
+
+| Member | Relation string | Meaning |
+|---|---|---|
+| `PARENT` / `CHILD` | `System.LinkTypes.Hierarchy-Reverse` / `-Forward` | Hierarchy |
+| `PREDECESSOR` / `SUCCESSOR` | `System.LinkTypes.Dependency-Reverse` / `-Forward` | Dependency |
+| `DUPLICATE_OF` / `DUPLICATE` | `System.LinkTypes.Duplicate-Reverse` / `-Forward` | Duplicates |
+| `RELATED` | `System.LinkTypes.Related` | Symmetric link |
+| `TESTS` / `TESTED_BY` | `Microsoft.VSTS.Common.TestedBy-Reverse` / `-Forward` | Test links |
+| `ARTIFACT_LINK` | `ArtifactLink` | `vstfs://` URL for pull requests, builds, commits |
+| `ATTACHED_FILE` | `AttachedFile` | Uploaded attachment |
+| `HYPERLINK` | `Hyperlink` | External URL |
+
+```{mermaid}
+flowchart TD
+    P["Parent work item"] -->|"CHILD (Hierarchy-Forward)"| C["Child work item"]
+    C -->|"PARENT (Hierarchy-Reverse)"| P
+    C -.->|"RELATED"| S["Sibling work item"]
+    C -->|"ARTIFACT_LINK"| A["PR / build / commit"]
+    C -->|"ATTACHED_FILE"| F["Attachment"]
 ```
 
 ## WIT query folders
@@ -213,13 +252,15 @@ print(f"Created #{task.id}")
 `/multilineFieldsFormat/<field>` operation to tell ADO to render a text field as
 markdown.
 
-> **Why the unusual API shape?** ADO's Work Item Tracking API uses [JSON Patch]
-> (RFC 6902) for all mutations - not a regular JSON body.  Every field value and
-> every relation is expressed as an `{"op": "add", "path": "/fields/…", "value": …}`
-> operation.  The raw layer takes the operations as `JsonPatchAdd` / `JsonPatchRemove`
-> models; the OOP layer (`WorkItem.update`) builds them from a plain `fields`
-> dict.  Operations of the form `/multilineFieldsFormat/<field>` tell ADO which
-> format to use when rendering multiline text in the UI.
+:::{note}
+**Why the unusual API shape?** ADO's Work Item Tracking API uses [JSON Patch]
+(RFC 6902) for all mutations - not a regular JSON body.  Every field value and
+every relation is expressed as an `{"op": "add", "path": "/fields/…", "value": …}`
+operation.  The raw layer takes the operations as `JsonPatchAdd` / `JsonPatchRemove`
+models; the OOP layer (`WorkItem.update`) builds them from a plain `fields`
+dict.  Operations of the form `/multilineFieldsFormat/<field>` tell ADO which
+format to use when rendering multiline text in the UI.
+:::
 
 [JSON Patch]: https://jsonpatch.com/
 
@@ -275,8 +316,10 @@ patch_work_item(
 )
 ```
 
-> **OOP shortcut:** `wi.add_tag("reviewed")` and `wi.remove_tag("hotfix")` on
-> a `WorkItem` object do this automatically.
+:::{tip}
+`wi.add_tag("reviewed")` and `wi.remove_tag("hotfix")` on a `WorkItem` object
+do this automatically.
+:::
 
 #### Comments
 
@@ -327,22 +370,36 @@ proj.boards.send_mail(
 )
 ```
 
-Behaviour observed against Azure DevOps Services (the service is barely
-documented, and the REST reference omits some of this):
+Behaviour of Azure DevOps Services (the service is barely documented, and the
+REST reference omits some of this):
 
-- The sender is the authenticated user, and the mail uses a fixed ADO template
+The sender and template
+: The sender is the authenticated user, and the mail uses a fixed ADO template
   ("... sent you a work item with a note") followed by a table of the selected
   work items.  It is not a free-form mailer.
-- Recipients must be ADO identities.  Plaintext `email_addresses` and
-  `unresolved_entity_ids` are accepted by the request model but ADO answers
-  them with HTTP 500 (`TF400969` / `TF400898`).
-- At least one of `work_item_ids` or `wiql` is required.  Selecting by WIQL
+
+Recipients
+: Recipients must be ADO identities.
+
+Selection
+: At least one of `work_item_ids` or `wiql` is required.  Selecting by WIQL
   changes the mail text to "shared a work item query".
-- The note is **plain text**: newlines are kept and URLs are auto-linked, but
-  HTML tags and markdown are shown literally.  (The REST reference calls the
-  body "HTML"; that is wrong.)
-- `fields` sets the table columns.  HTML fields such as `System.Description`
+
+Columns
+: `fields` sets the table columns.  HTML fields such as `System.Description`
   are flattened to text and can make the mail very long, so avoid them.
+
+:::{warning}
+Plaintext `email_addresses` and `unresolved_entity_ids` are accepted by the
+request model but ADO answers them with HTTP 500 (`TF400969` / `TF400898`).
+Use identity IDs.
+:::
+
+:::{important}
+The note is **plain text**: newlines are kept and URLs are auto-linked, but
+HTML tags and markdown are shown literally.  (The REST reference calls the
+body "HTML"; that is wrong.)
+:::
 
 The raw layer exposes the full request as `pyado.raw.WorkItemMailRequest`
 (with `EmailRecipients`) for `post_send_mail`.
@@ -353,10 +410,23 @@ Attachment is a two-step operation. First, upload the file bytes to ADO's
 attachment store (returns a permanent URL). Then add an `AttachedFile` relation
 to the work item via a patch.
 
-> **Partial failure.** If the second step fails after the file has already been
-> uploaded, the file exists in the attachment store but is not linked to any work
-> item.  Retrying the call uploads a second copy - ADO does not de-duplicate by
-> content.  The orphaned upload does no harm; it is simply inaccessible.
+```{mermaid}
+sequenceDiagram
+    participant C as Caller
+    participant S as ADO attachment store
+    participant W as Work item
+    C->>S: post_work_item_attachment_upload(filename, bytes)
+    S-->>C: WorkItemAttachmentRef (permanent url)
+    C->>W: patch_work_item(add /relations/- AttachedFile url)
+    W-->>C: updated work item
+```
+
+:::{warning}
+**Partial failure.** If the second step fails after the file has already been
+uploaded, the file exists in the attachment store but is not linked to any work
+item.  Retrying the call uploads a second copy - ADO does not de-duplicate by
+content.  The orphaned upload does no harm; it is simply inaccessible.
+:::
 
 ```python
 import pathlib
@@ -390,7 +460,9 @@ patch_work_item(
 )
 ```
 
-> **OOP shortcut:** `wi.add_attachment("report.html", content)` does both steps atomically.
+::::{tip}
+`wi.add_attachment("report.html", content)` does both steps in one call.
+::::
 
 #### Linking a pull request to a work item
 
@@ -424,16 +496,20 @@ patch_work_item(
 )
 ```
 
-> **OOP shortcut:** `wi.link_pull_request(pr)` constructs the artifact URL and
-> patches the relation automatically.
+:::{tip}
+`wi.link_pull_request(pr)` constructs the artifact URL and patches the
+relation automatically.
+:::
 
 **Linking a build** (`wi.link_build(build)`, relation
-`vstfs:///Build/Build/{id}`, name `Build`).  Measured 2026-11-27: the link is
-stored on the work item (`rel` `ArtifactLink`) and the build's own
+`vstfs:///Build/Build/{id}`, name `Build`).
+
+:::{note}
+The link is stored on the work item (`rel` `ArtifactLink`) and the build's own
 `build/builds/{id}/workitems` endpoint (`build.iter_work_item_ids()`) lists the
 work item right away, although the build has no commit that mentions it.  So the
-REST view of "related work items" of a build does include ArtifactLinks.  The
-count shown on the portal Summary page was not compared (no browser).
+REST view of "related work items" of a build does include ArtifactLinks.
+:::
 
 #### Sprint iterations
 

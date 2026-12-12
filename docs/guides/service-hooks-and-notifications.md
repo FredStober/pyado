@@ -7,6 +7,15 @@ Webhook subscriptions and notification subscriptions.
 Service hooks let ADO notify external systems (web hooks, Azure Service Bus,
 Slack, …) when events occur in the organisation.
 
+A subscription connects a publisher event to a consumer action:
+
+```{mermaid}
+flowchart LR
+    Pub["Publisher<br/>(publisher_id, e.g. tfs)"] -->|"event_type<br/>+ publisher_inputs filter"| Sub["Hook subscription"]
+    Sub -->|"consumer_id / consumer_action_id<br/>+ consumer_inputs"| Con["Consumer<br/>(e.g. webHooks httpRequest)"]
+    Con --> Ext["External system (URL)"]
+```
+
 ```python
 # List all subscriptions
 for sub in org.iter_hook_subscriptions():
@@ -118,5 +127,7 @@ updated = patch_notification_subscription(
 delete_notification_subscription(org_api, new_sub.id)
 ```
 
-> **Note:** Notification subscriptions are org-scoped. Pass an org-level
-> `ApiCall` (`https://dev.azure.com/{org}/_apis`) - not a project-level one.
+::::{note}
+Notification subscriptions are org-scoped. Pass an org-level `ApiCall`
+(`https://dev.azure.com/{org}/_apis`) - not a project-level one.
+::::

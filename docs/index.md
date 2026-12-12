@@ -19,16 +19,68 @@ pyado offers two layers. The **object layer** (`pyado.oop`, re-exported from
 point. The **raw layer** (`pyado.raw`) is one typed function per endpoint, for
 anything the objects do not wrap.
 
+```{mermaid}
+flowchart LR
+    You["Your code"] --> OOP["pyado.oop<br/>resource objects"]
+    OOP --> Raw["pyado.raw<br/>one function per endpoint"]
+    You -.->|"endpoints the objects do not wrap"| Raw
+    Raw --> ADO[("Azure DevOps<br/>REST API")]
+```
+
 ## Where to go next
 
-| | |
-|---|---|
-| New to pyado | [Installation](getting-started/installation.md), then the [Quick start](getting-started/quickstart.md) |
-| Understand the model | [Concepts](getting-started/concepts.md) and [Authentication](getting-started/authentication.md) |
-| Do a specific task | [Guides](guides/index.md) |
-| Look up a signature | [Quick reference](reference/quick-reference.md), [Object API](reference/oop-api.md), [Raw API](reference/raw-api.md) |
-| Compare with `azure-devops` | [Alternatives](alternatives.md) |
-| Use pyado from an AI agent | [Agent reference](AGENT.md) |
+::::{grid} 1 2 2 3
+:gutter: 3
+
+:::{grid-item-card} Installation
+:link: getting-started/installation
+:link-type: doc
+
+Install pyado and set up a personal access token.
+:::
+
+:::{grid-item-card} Quick start
+:link: getting-started/quickstart
+:link-type: doc
+
+The five most common operations in under a minute.
+:::
+
+:::{grid-item-card} Concepts and authentication
+:link: getting-started/concepts
+:link-type: doc
+
+The object hierarchy, caching, pagination, and how credentials are resolved.
+:::
+
+:::{grid-item-card} Guides
+:link: guides/index
+:link-type: doc
+
+Task-oriented pages, one per area.
+:::
+
+:::{grid-item-card} Reference
+:link: reference/quick-reference
+:link-type: doc
+
+Signatures: [Quick reference](reference/quick-reference.md), [Object API](reference/oop-api.md), [Raw API](reference/raw-api.md).
+:::
+
+:::{grid-item-card} Alternatives
+:link: alternatives
+:link-type: doc
+
+Compare pyado with the official `azure-devops` package.
+:::
+
+:::{grid-item-card} For AI agents
+:link: AGENT
+:link-type: doc
+
+Agent reference with gotchas, type details and enums.
+:::
+::::
 
 ```{toctree}
 ---

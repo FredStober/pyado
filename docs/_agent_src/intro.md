@@ -4,8 +4,7 @@ Reference for the pyado package, **generated from the code** by
 `scripts/gen_agent_md.py` (do not edit `docs/AGENT.md` by hand; edit the
 fragments in `docs/_agent_src/` or the docstrings, then regenerate).  Every
 signature, model field and enum value below is read from the installed package,
-so it cannot drift.  The prose sections (errors, gotchas) are hand-written and
-were checked against the code when this file was generated.
+so it cannot drift.  The prose sections (errors, gotchas) are hand-written.
 
 ---
 

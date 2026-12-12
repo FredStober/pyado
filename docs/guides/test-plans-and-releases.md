@@ -2,12 +2,30 @@
 
 Test plans, classic releases and the audit log (raw API only).
 
-## Test plans, classic releases and the audit log (raw API)
+## Overview
 
 All read functions come as `iter_*` / `list_*` pairs and follow the
 `x-ms-continuationtoken` header (plans, suites, test cases, releases) or the
 `continuationToken` body field (audit log).
 
+| Area | Scope | Host | Notes |
+|---|---|---|---|
+| Test plans, suites, cases | project | `dev.azure.com` | writing needs the Test Plans licence |
+| Classic releases | project | `vsrm.dev.azure.com` | the project `ApiCall` is re-targeted automatically |
+| Audit log and streams | organisation | `auditservice.dev.azure.com` | needs "View audit log" / "Manage audit streams" and an Entra-backed org |
+
+Test plans form a hierarchy: a plan has suites, a suite has test cases, and each
+test case is a work item.
+
+```{mermaid}
+flowchart LR
+    Plan["Test plan"] --> Suite["Test suite<br/>(root_suite, nested)"]
+    Suite --> Case["Test case<br/>(work item)"]
+```
+
+::::{tab-set}
+
+:::{tab-item} Raw API
 ```python
 import pyado
 
@@ -32,13 +50,14 @@ pyado.patch_release_environment(
     pyado.ReleaseEnvironmentUpdate(status=pyado.ReleaseEnvironmentStatus.IN_PROGRESS),
 )
 
-# Audit log and streams are organisation level on auditservice.dev.azure.com
-# (needs "View audit log" / "Manage audit streams" and an Entra-backed org).
+# Audit log and streams are organisation level on auditservice.dev.azure.com.
 for entry in pyado.iter_audit_log(org_api, batch_size=100):
     print(entry.timestamp, entry.action_id, entry.details)
 pyado.list_audit_streams(org_api)
 ```
+:::
 
+:::{tab-item} OOP
 The same calls are available on the OOP objects, which supply the right
 `ApiCall`:
 
@@ -53,10 +72,17 @@ release = proj.pipelines.create_release(pyado.ReleaseStartRequest(definition_id=
 for entry in org.iter_audit_log(start_time=since):
     print(entry.timestamp, entry.action_id)
 ```
+:::
+
+::::
 
 Releases can be filtered and expanded, and test plans, suites and test cases
-can be written (**needs the Test Plans licence; not covered by the live test
-suite**, see the status list below):
+can be written (see the notes below):
+
+:::{warning}
+Writing test plans needs the Test Plans licence and is not covered by the live
+test suite.
+:::
 
 ```python
 for release in proj.pipelines.iter_releases(
@@ -78,27 +104,33 @@ pyado.delete_test_plan(api, plan.id)
 pyado.delete_test_case(api, 42)  # work item API refuses test work items
 ```
 
-Verification status against a live organisation:
+:::{important}
+**Test plans.**  Writing test plans, suites and test cases (`post_test_plan`,
+`delete_test_plan`, `post_test_suite`, `delete_test_suite`, `post_test_cases`,
+`delete_test_case` and their OOP wrappers) **needs the Azure DevOps Test Plans
+licence** (the "Basic + Test Plans" access level or the "Manage test plans"
+permission); without it ADO answers HTTP 403.
+:::
 
-- **Releases: verified.**  A one-stage definition (the stage needs one
-  phase, e.g. an agentless job; ADO rejects a stage without tasks or jobs),
-  a release, an environment patch, the list filters/`$expand`, and
-  `delete_release` / `delete_release_definition` were exercised live.  A
-  release cannot be deleted while a stage is pending or in progress; retry
-  until the stage has finished.
-- **Audit log and audit stream listing: verified.**
-- **Audit stream creation: docs-only.**  It needs a real external consumer
-  (Splunk, Event Hubs, Azure Monitor Log Analytics), so it was not tried.
-- **Test plans: read side verified, write side not testable here.**  Listing
-  returns an empty list live.  Writing test plans, suites and test cases
-  (`post_test_plan`, `delete_test_plan`, `post_test_suite`,
-  `delete_test_suite`, `post_test_cases`, `delete_test_case` and their OOP
-  wrappers) **needs the Azure DevOps Test Plans licence** (the "Basic + Test
-  Plans" access level or the "Manage test plans" permission).  The test
-  organisation does not have it (HTTP 403 on `POST testplan/plans`), so these
-  functions are **excluded from the live test suite** and only unit-tested
-  against mocked responses.  Their request and response models follow the
-  Microsoft documentation and have never parsed a live response; check them
-  against your own licensed organisation before relying on them.  The work
-  item API refuses to delete test work items; `delete_test_case`
-  (`DELETE test/testcases/{id}`) is the route that works for them.
+:::{warning}
+These functions are **not covered by the live test suite** and are only
+unit-tested against mocked responses.  Their request and response models follow
+the Microsoft documentation; check them against your own licensed organisation
+before relying on them.
+:::
+
+:::{note}
+The work item API refuses to delete test work items; `delete_test_case`
+(`DELETE test/testcases/{id}`) is the route that works for them.
+:::
+
+Notes on the other areas:
+
+Releases
+: A one-stage definition needs one phase, e.g. an agentless job; ADO rejects a
+  stage without tasks or jobs.  A release cannot be deleted while a stage is
+  pending or in progress; retry until the stage has finished.
+
+Audit stream creation
+: Needs a real external consumer (Splunk, Event Hubs, Azure Monitor Log
+  Analytics).

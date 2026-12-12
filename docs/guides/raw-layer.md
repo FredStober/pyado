@@ -7,8 +7,10 @@ section for its domain.
 
 ## The ApiCall object
 
-> **Raw API:** All functions in this section and below live in `pyado.raw`.
-> Import with `from pyado.raw import ApiCall, ...` or `import pyado.raw`.
+:::{note}
+All functions in this section and below live in `pyado.raw`. Import with
+`from pyado.raw import ApiCall, ...` or `import pyado.raw`.
+:::
 
 `ApiCall` is the single credential and URL object that every raw function
 accepts as its first argument. It is an immutable [Pydantic] `BaseModel`, so
@@ -16,6 +18,14 @@ bad inputs (wrong URL scheme, missing token) are caught immediately on
 construction rather than when the first API call fires.
 
 [Pydantic]: https://docs.pydantic.dev/
+
+```{mermaid}
+flowchart LR
+    S["get_session(...)<br/>authenticated session"] --> A["ApiCall<br/>session + base URL"]
+    A -->|"get_*_api_call / build_call"| C["scoped ApiCall<br/>e.g. .../git/repositories/id"]
+    C --> F["raw function"]
+    F --> M["Pydantic model"]
+```
 
 ```python
 from pyado.raw import ApiCall, get_session
@@ -71,33 +81,47 @@ custom = api.build_call("wit", "workitems", 42, version="7.1")
 Use `get_session` to obtain a session and pass it to `ApiCall`.  Three auth
 methods are supported:
 
+::::{tab-set}
+:::{tab-item} PAT
 ```python
 from pyado.raw import get_session
 
-# Personal access token
 session = get_session(pat="<your-pat>")
+```
+:::
+:::{tab-item} Bearer token
+```python
+from pyado.raw import get_session
 
 # Pre-acquired OAuth bearer token
 session = get_session(bearer_token="<token>")
-
-# Any azure-identity TokenCredential (e.g. DefaultAzureCredential)
+```
+:::
+:::{tab-item} Azure identity
+```python
 from azure.identity import DefaultAzureCredential
+from pyado.raw import get_session
 
+# Any azure-identity TokenCredential
 session = get_session(azure_credentials=DefaultAzureCredential())
 ```
+:::
+::::
 
-> **Session reuse.** `ApiCall` holds no HTTP state itself - state lives in the
-> session keyed on the token string.  Constructing a new `ApiCall` with the
-> same session reuses the same underlying TCP connection pool, so there is no
-> penalty for building derived `ApiCall` objects via `build_call` or the
-> `get_*_api_call` helpers.
+:::{tip}
+**Session reuse.** `ApiCall` holds no HTTP state itself - state lives in the
+session keyed on the token string.  Constructing a new `ApiCall` with the
+same session reuses the same underlying TCP connection pool, so there is no
+penalty for building derived `ApiCall` objects via `build_call` or the
+`get_*_api_call` helpers.
+:::
 
 [pat]: https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate
 
 ### Profile API call
 
 The user-profile endpoint lives on a completely different host
-(`app.vssps.visualstudio.com`) and cannot be derived from a project-level
+(`app.vssps.visualstudio.com`), so it cannot be derived from a project-level
 `ApiCall`. Use the dedicated helper:
 
 ```python

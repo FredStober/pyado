@@ -17,8 +17,11 @@ for page in pages:
         print(f"  {sub_page.path}")
 ```
 
+:::{important}
 Updating an existing page needs its current version, which ADO returns in the
-`ETag` response header. `get_wiki_page` exposes it as `WikiPageDetail.version`:
+`ETag` response header. `get_wiki_page` exposes it as `WikiPageDetail.version`.
+:::
+
 
 ```python
 from pyado.raw import get_wiki_page, put_wiki_page
@@ -29,8 +32,11 @@ put_wiki_page(api, wiki_id, "/Overview", "# New", version=page.version)
 
 ## Dashboards
 
+:::{note}
 Dashboards are team-scoped. Pass a team-level `ApiCall` (derived from the
-team's API endpoint) to the dashboard functions:
+team's API endpoint) to the dashboard functions.
+:::
+
 
 ```python
 from pyado.raw import (
