@@ -2,14 +2,14 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import json
 from typing import Any
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 import requests
 
+from pyado.exceptions import AzureDevOpsHttpError
 from pyado.raw import (
     ApiCall,
     BuildArtifact,
@@ -1362,16 +1362,17 @@ def make_build_artifact(
 class TestGetBuildArtifactBytes:
     """Tests for get_build_artifact_bytes."""
 
-    @staticmethod
-    def test_returns_bytes_from_download_url(api_call: ApiCall) -> None:
+    ADO_URL = "https://dev.azure.com/o/p/_apis/resources/Containers/1?$format=zip"
+
+    def test_returns_bytes_from_download_url(self, api_call: ApiCall) -> None:
         """Downloads bytes from the artifact download URL."""
-        artifact = make_build_artifact("https://example.com/artifact.zip")
-        mock_response = MagicMock()
-        mock_response.raise_for_status.return_value = None
-        mock_response.content = b"artifact content"
-        with patch.object(requests.Session, "get", return_value=mock_response):
+        artifact = make_build_artifact(self.ADO_URL)
+        response = _make_mock_response()
+        response.content = b"artifact content"
+        with patch.object(requests.Session, "request", return_value=response) as m:
             result = get_build_artifact_bytes(api_call, artifact)
         assert result == b"artifact content"
+        assert m.call_args.kwargs["url"] == self.ADO_URL
 
     @staticmethod
     def test_returns_none_when_no_download_url(api_call: ApiCall) -> None:
@@ -1381,29 +1382,24 @@ class TestGetBuildArtifactBytes:
         assert result is None
 
     @staticmethod
-    def test_get_uses_download_url(api_call: ApiCall) -> None:
-        """The GET request targets the artifact download URL."""
+    def test_refuses_foreign_host(api_call: ApiCall) -> None:
+        """A download URL on a foreign host never receives the credentials."""
         artifact = make_build_artifact("https://example.com/artifact.zip")
-        mock_response = MagicMock()
-        mock_response.raise_for_status.return_value = None
-        mock_response.content = b"data"
-        with patch.object(
-            requests.Session, "get", return_value=mock_response
-        ) as mock_get:
-            get_build_artifact_bytes(api_call, artifact)
-        mock_get.assert_called_once()
-        assert mock_get.call_args.args[0] == "https://example.com/artifact.zip"
-
-    @staticmethod
-    def test_raises_runtime_error_on_http_error(api_call: ApiCall) -> None:
-        """RuntimeError is raised when the download response has an error status."""
-        artifact = make_build_artifact("https://example.com/artifact.zip")
-        mock_response = MagicMock()
-        mock_response.raise_for_status.side_effect = Exception("404")
-        mock_response.content = json.dumps({"message": "Not found"}).encode()
-        mock_response.json.return_value = {"message": "Not found"}
         with (
-            patch.object(requests.Session, "get", return_value=mock_response),
-            pytest.raises(RuntimeError),
+            patch.object(requests.Session, "request") as m,
+            pytest.raises(ValueError, match="Refusing"),
+        ):
+            get_build_artifact_bytes(api_call, artifact)
+        m.assert_not_called()
+
+    def test_raises_on_http_error(self, api_call: ApiCall) -> None:
+        """An error status raises the pyado HTTP error."""
+        artifact = make_build_artifact(self.ADO_URL)
+        response = _make_mock_response()
+        response.status_code = 404
+        response.raise_for_status.side_effect = requests.HTTPError("404")
+        with (
+            patch.object(requests.Session, "request", return_value=response),
+            pytest.raises(AzureDevOpsHttpError),
         ):
             get_build_artifact_bytes(api_call, artifact)

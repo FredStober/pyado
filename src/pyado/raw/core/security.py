@@ -4,7 +4,7 @@
 from typing import Any
 from uuid import UUID
 
-from pyado.raw._core import _ADO_URL_ADAPTER, AdoBaseModel, ApiCall
+from pyado.raw._core import _ADO_URL_ADAPTER, AdoBaseModel, ApiCall, check_org_name
 
 __all__ = [
     "AceEntry",
@@ -326,7 +326,9 @@ def _vssps_api(org_api: ApiCall) -> ApiCall:
     org_name = url.split("/")[-1]
     return ApiCall(
         session=org_api.session,
-        url=_ADO_URL_ADAPTER.validate_python(f"https://vssps.dev.azure.com/{org_name}"),
+        url=_ADO_URL_ADAPTER.validate_python(
+            f"https://vssps.dev.azure.com/{check_org_name(org_name)}"
+        ),
     )
 
 

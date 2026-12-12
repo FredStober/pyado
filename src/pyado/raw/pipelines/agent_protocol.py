@@ -38,7 +38,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pydantic import ConfigDict, Field, ValidationError
 
-from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall
+from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall, is_ado_url
 from pyado.raw.pipelines.agent import AgentId, AgentInfo
 
 __all__ = [
@@ -83,6 +83,9 @@ _JOB_COMPLETED_EVENT = "JobCompleted"
 _EVENT_API_VERSION = "7.1-preview.1"
 
 _PROTOCOL_API_VERSION = "7.1"
+_BITS_PER_BYTE = 8
+_AES_KEY_LENGTHS = frozenset({16, 24, 32})
+_DECRYPT_ERROR = "Agent message could not be decrypted"
 _RSA_KEY_BITS = 2048
 _RSA_PUBLIC_EXPONENT = 65537
 _ASSERTION_LIFETIME_SECONDS = 300
@@ -277,6 +280,11 @@ def generate_agent_keypair() -> rsa.RSAPrivateKey:
 def private_key_to_pem(key: rsa.RSAPrivateKey) -> str:
     """Serialise a private key to unencrypted PKCS#8 PEM text.
 
+    The key is **not encrypted**: anyone who reads the PEM can impersonate the
+    agent.  Keep it in a secret store, or in a file that only the agent's user
+    can read (mode ``0600``, inside a ``0700`` directory), and never commit or
+    log it.
+
     Returns:
         The PEM text.  Store it with the same care as a password.
     """
@@ -289,6 +297,9 @@ def private_key_to_pem(key: rsa.RSAPrivateKey) -> str:
 
 def private_key_from_pem(pem: str) -> rsa.RSAPrivateKey:
     """Load an RSA private key from PEM text.
+
+    Only unencrypted PEM is accepted (the counterpart of
+    :func:`private_key_to_pem`); see there for how to store it safely.
 
     Returns:
         The private key.
@@ -347,6 +358,15 @@ def decrypt_session_key(
 def decrypt_message_body(aes_key: bytes, iv: str, body: str) -> str:
     """Decrypt an AES-CBC (PKCS7) message body.
 
+    The ADO agent protocol offers **no message authentication** (no MAC, no
+    AEAD), so a decrypted body is only as trustworthy as the TLS channel that
+    delivered it.  What this function does to limit the damage:
+
+    * it checks the key, IV and ciphertext lengths before decrypting;
+    * every failure (bad base64, bad padding, bad UTF-8) raises the same
+      :class:`ValueError` with the same message, so the error cannot be used
+      as a padding oracle.
+
     Args:
         aes_key: Key from :func:`decrypt_session_key`.
         iv: Base64 ``AgentMessage.iv``.
@@ -355,11 +375,38 @@ def decrypt_message_body(aes_key: bytes, iv: str, body: str) -> str:
     Returns:
         The plaintext body, normally a JSON document.  The server prefixes
         it with a UTF-8 byte-order mark, which is removed.
+
+    Raises:
+        ValueError: If the message cannot be decrypted (the reason is
+            deliberately not revealed).
     """
-    decryptor = Cipher(
-        algorithms.AES(aes_key), modes.CBC(base64.b64decode(iv))
-    ).decryptor()
-    padded = decryptor.update(base64.b64decode(body)) + decryptor.finalize()
+    try:
+        return _decrypt_cbc(aes_key, iv, body)
+    except ValueError:
+        raise ValueError(_DECRYPT_ERROR) from None
+
+
+def _decrypt_cbc(aes_key: bytes, iv: str, body: str) -> str:
+    """Decrypt after checking key, IV and ciphertext lengths.
+
+    Returns:
+        The decoded plaintext.
+
+    Raises:
+        ValueError: On any malformed input or padding.
+    """
+    iv_bytes = base64.b64decode(iv, validate=True)
+    cipher_bytes = base64.b64decode(body, validate=True)
+    block = algorithms.AES.block_size // _BITS_PER_BYTE
+    if (
+        len(aes_key) not in _AES_KEY_LENGTHS
+        or len(iv_bytes) != block
+        or not cipher_bytes
+        or len(cipher_bytes) % block
+    ):
+        raise ValueError(_DECRYPT_ERROR)
+    decryptor = Cipher(algorithms.AES(aes_key), modes.CBC(iv_bytes)).decryptor()
+    padded = decryptor.update(cipher_bytes) + decryptor.finalize()
     unpadder = padding.PKCS7(algorithms.AES.block_size).unpadder()
     return (unpadder.update(padded) + unpadder.finalize()).decode("utf-8-sig")
 
@@ -473,12 +520,20 @@ def post_agent_access_token(
 
     Args:
         authorization_url: ``authorization.authorization_url`` of the agent.
+            It comes from the server, so it must be an Azure DevOps host.
         client_id: ``authorization.client_id`` of the agent.
         key: The agent's private key.
 
     Returns:
         The token and its lifetime in seconds.
+
+    Raises:
+        ValueError: If *authorization_url* is not an Azure DevOps URL; no
+            assertion is sent in that case.
     """
+    if not is_ado_url(authorization_url):
+        err_msg = f"Refusing non-Azure DevOps authorization URL: {authorization_url}"
+        raise ValueError(err_msg)
     assertion = make_client_assertion(key, client_id, authorization_url)
     result = ApiCall(url=authorization_url).post(
         data={

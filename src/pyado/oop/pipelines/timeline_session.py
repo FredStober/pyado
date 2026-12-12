@@ -60,7 +60,7 @@ from pyado.raw import (
     BuildRecordState,
     BuildRecordType,
 )
-from pyado.raw._core import AdoBaseModel
+from pyado.raw._core import AdoBaseModel, check_org_name
 
 __all__ = [
     "RecordOrder",
@@ -337,7 +337,7 @@ class TimelineSession:
         Returns:
             A new session.
         """
-        url = f"{_ADO_BASE}/{org_name}/{project_id}/_apis"
+        url = f"{_ADO_BASE}/{check_org_name(org_name)}/{project_id}/_apis"
         admin = ApiCall(session=raw.get_session(pat=admin_token), url=url)
         system = (
             ApiCall(session=raw.get_session(bearer_token=system_token), url=url)

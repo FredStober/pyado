@@ -15,6 +15,7 @@ from pyado.raw import ApiCall, BuildId, PullRequestId, WorkItemId
 from pyado.raw._core import (
     _ADO_URL_ADAPTER,
     _setup_session,
+    check_org_name,
 )
 
 if TYPE_CHECKING:
@@ -319,7 +320,7 @@ class AzureDevOpsService:
             err_msg = f"Cannot extract organisation name from {raw_org!r}."
             raise ValueError(err_msg)
 
-        self._org_name = resolved_org
+        self._org_name = check_org_name(resolved_org)
 
         self._session: requests.Session = _setup_session(
             session if session is not None else requests.Session(),

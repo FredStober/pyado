@@ -3,12 +3,13 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import re
 import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, urlparse, urlsplit, urlunsplit
 from uuid import UUID
 
 if TYPE_CHECKING:
@@ -16,7 +17,14 @@ if TYPE_CHECKING:
 
 import requests
 import requests.auth
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt, TypeAdapter
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    TypeAdapter,
+    field_validator,
+)
 from pydantic.networks import HttpUrl, UrlConstraints
 
 from pyado.exceptions import (
@@ -43,7 +51,9 @@ __all__ = [
     "HtmlTextFilter",
     "JsonPatchAdd",
     "JsonPatchRemove",
+    "check_org_name",
     "get_session",
+    "is_ado_url",
 ]
 
 _MAX_BMP_CODE_POINT = 0xFFFF
@@ -131,6 +141,86 @@ AdoUrl: TypeAlias = Annotated[
     ),
 ]
 _ADO_URL_ADAPTER: TypeAdapter[AdoUrl] = TypeAdapter(AdoUrl)
+
+
+# Exact Azure DevOps service hosts.  A blanket ``*.azure.com`` match is unsafe:
+# customers can register hosts such as ``x.region.cloudapp.azure.com``.
+_ALLOWED_HOSTS = frozenset(
+    {
+        "dev.azure.com",
+        "vssps.dev.azure.com",
+        "vsrm.dev.azure.com",
+        "vstmr.dev.azure.com",
+        "vstoken.dev.azure.com",
+        "almsearch.dev.azure.com",
+        "auditservice.dev.azure.com",
+        "app.vssps.visualstudio.com",
+    }
+)
+# Legacy per-organisation hosts (``{org}.visualstudio.com``) are served by
+# Microsoft, not by customers.
+_ALLOWED_HOST_SUFFIXES = (".visualstudio.com",)
+_HTTPS_PORT = 443
+
+
+def is_ado_url(url: str) -> bool:
+    """Return True for an ``https`` URL on an Azure DevOps host.
+
+    This is the single gate that decides whether credentials may be sent to a
+    URL: :class:`ApiCall` and :func:`~pyado.raw.get_ado_url_bytes` both use it.
+
+    Args:
+        url: Absolute URL to check.
+
+    Returns:
+        True if scheme, host, port and userinfo are all acceptable.
+    """
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return False
+    host = (parsed.hostname or "").lower()
+    if parsed.scheme != "https" or port not in {None, _HTTPS_PORT}:
+        return False
+    if parsed.username is not None or parsed.password is not None:
+        return False
+    return host in _ALLOWED_HOSTS or host.endswith(_ALLOWED_HOST_SUFFIXES)
+
+
+# ADO organisation names: letters, digits and hyphens, starting with a letter or
+# digit.  Anything else (``/``, ``?``, ``#``, ``..``) would change the URL shape.
+_ORG_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,49}")
+
+
+def check_org_name(name: str) -> str:
+    """Validate an organisation name before it is placed in a URL.
+
+    Args:
+        name: Organisation name, e.g. ``"myorg"``.
+
+    Returns:
+        The unchanged *name*.
+
+    Raises:
+        ValueError: If *name* is not a valid Azure DevOps organisation name.
+    """
+    if not _ORG_NAME_PATTERN.fullmatch(name):
+        err_msg = f"Invalid organisation name {name!r}"
+        raise ValueError(err_msg)
+    return name
+
+
+def _check_path_segments(text: str) -> None:
+    """Reject ``.`` and ``..`` path segments.
+
+    Raises:
+        ValueError: If *text* contains a dot segment that would let a name
+            climb out of the intended endpoint.
+    """
+    if any(part in {".", ".."} for part in text.split("/")):
+        err_msg = f"Path segment {text!r} contains '.' or '..'"
+        raise ValueError(err_msg)
 
 
 _HTTP_EXCEPTION_MAP: dict[int, type[AzureDevOpsHttpError]] = {
@@ -312,6 +402,22 @@ class ApiCall(BaseModel):
     timeout: PositiveInt = 10
     url: AdoUrl
 
+    @field_validator("url")
+    @classmethod
+    def _check_host(cls, url: HttpUrl) -> HttpUrl:
+        """Refuse hosts that are not Azure DevOps, so credentials never leave.
+
+        Returns:
+            The unchanged *url*.
+
+        Raises:
+            ValueError: If the host is not an Azure DevOps host.
+        """
+        if not is_ado_url(str(url)):
+            err_msg = f"Refusing non-Azure DevOps URL: {url}"
+            raise ValueError(err_msg)
+        return url
+
     def build_call(
         self,
         *args: str | int | UUID | Segment,
@@ -329,7 +435,12 @@ class ApiCall(BaseModel):
 
         Returns:
             A new ApiCall with the appended path and merged parameters.
+
+        A ``.`` or ``..`` path component is refused with a :class:`ValueError`,
+        because it could address a different endpoint.
         """
+        for arg in args:
+            _check_path_segments(arg.name if isinstance(arg, Segment) else str(arg))
         merged = {**self.parameters, **(parameters or {})}
         if version is not None:
             merged["api-version"] = version

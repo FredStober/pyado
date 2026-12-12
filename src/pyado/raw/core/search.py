@@ -9,7 +9,7 @@ import requests
 from pydantic import Field
 
 from pyado.raw._core import _ADO_URL_ADAPTER as _URL_ADAPTER
-from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall
+from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall, check_org_name
 
 __all__ = [
     "CodeSearchRequest",
@@ -225,7 +225,9 @@ def get_search_api_call(
     Returns:
         ApiCall pointing at the org-level search endpoint.
     """
-    url: AdoUrl = _URL_ADAPTER.validate_python(f"{_SEARCH_BASE_URL}/{org_name}/_apis")
+    url: AdoUrl = _URL_ADAPTER.validate_python(
+        f"{_SEARCH_BASE_URL}/{check_org_name(org_name)}/_apis"
+    )
     return ApiCall(session=session, url=url)
 
 

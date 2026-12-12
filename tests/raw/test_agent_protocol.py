@@ -139,6 +139,39 @@ class TestDecrypt:
             == '{"hello": "wörld"}'
         )
 
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("aes_key", "iv", "body"),
+        [
+            (
+                os.urandom(5),
+                base64.b64encode(os.urandom(16)).decode(),
+                "AAAAAAAAAAAAAAAAAAAAAA==",
+            ),
+            (
+                os.urandom(32),
+                base64.b64encode(os.urandom(8)).decode(),
+                "AAAAAAAAAAAAAAAAAAAAAA==",
+            ),
+            (os.urandom(32), base64.b64encode(os.urandom(16)).decode(), ""),
+            (os.urandom(32), base64.b64encode(os.urandom(16)).decode(), "AAAA"),
+            (os.urandom(32), "not base64!", "AAAAAAAAAAAAAAAAAAAAAA=="),
+            # well-formed ciphertext, but the padding is garbage
+            (
+                os.urandom(32),
+                base64.b64encode(os.urandom(16)).decode(),
+                "AAAAAAAAAAAAAAAAAAAAAA==",
+            ),
+        ],
+    )
+    def test_message_body_failures_are_indistinguishable(
+        aes_key: bytes, iv: str, body: str
+    ) -> None:
+        with pytest.raises(ValueError, match="could not be decrypted") as info:
+            decrypt_message_body(aes_key, iv, body)
+        assert info.value.__cause__ is None
+        assert info.value.__suppress_context__
+
 
 class TestClientAssertion:
     @staticmethod
@@ -249,6 +282,17 @@ class TestAccessToken:
         )
         assert kwargs["data"]["grant_type"] == "client_credentials"
         assert kwargs["data"]["client_assertion"].count(".") == 2
+
+    @staticmethod
+    def test_access_token_refuses_foreign_authorization_url(
+        key: rsa.RSAPrivateKey,
+    ) -> None:
+        with (
+            patch.object(requests.Session, "request") as request,
+            pytest.raises(ValueError, match="Refusing"),
+        ):
+            post_agent_access_token("https://evil.example.com/token", uuid4(), key)
+        request.assert_not_called()
 
 
 class TestSession:

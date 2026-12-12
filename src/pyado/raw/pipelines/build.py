@@ -4,7 +4,6 @@
 
 import json as _json
 from collections.abc import Iterator
-from contextlib import suppress
 from datetime import datetime
 from enum import StrEnum
 from typing import TypeAlias
@@ -23,6 +22,7 @@ from pyado.raw._core import (
     _tag_name_error,
 )
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
+from pyado.raw.core.download import get_ado_url_bytes
 from pyado.raw.core.project import ProjectInfo
 
 __all__ = [
@@ -869,28 +869,23 @@ def get_build_artifact_bytes(
     when the artifact has no download URL (e.g. pipeline artifacts that
     require a separate API call to locate).
 
+    The URL comes from the server and, for custom artifact types, may be set
+    by the pipeline author, so it is only fetched when it is an Azure DevOps
+    URL (see :func:`~pyado.raw.get_ado_url_bytes`); credentials never go to
+    another host (a :class:`ValueError` is raised for other hosts).
+
     Args:
-        build_api_call: Build-level API call (for auth and timeout).
+        build_api_call: Build-level API call (for the authenticated session).
         artifact: BuildArtifact whose bytes to download.
 
     Returns:
         Raw artifact bytes, or ``None`` if no download URL is available.
 
-    Raises:
-        RuntimeError: If the HTTP response indicates an error.
     """
     download_url = artifact.resource.download_url
     if download_url is None:
         return None
-    session = build_api_call.session
-    response = session.get(str(download_url), timeout=build_api_call.timeout)
-    try:
-        response.raise_for_status()
-    except Exception as ex:
-        with suppress(Exception):
-            raise RuntimeError(response.json()["message"]) from ex
-        raise RuntimeError(repr(response.content)) from ex
-    return response.content
+    return get_ado_url_bytes(build_api_call.session, str(download_url))
 
 
 class _BuildLogResults(AdoBaseModel):
