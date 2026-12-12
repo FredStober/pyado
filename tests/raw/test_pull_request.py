@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 from unittest.mock import patch
 from uuid import uuid4
 
+import pytest
 import requests
 from pydantic.networks import AnyUrl
 
@@ -305,6 +306,17 @@ class TestAddPrLabel:
         call = mock_req.call_args
         assert call.args[0] == "POST"
         assert call.kwargs.get("json") == {"name": "my-label"}
+
+    @staticmethod
+    @pytest.mark.parametrize("label", ["", "a,b", "a;b", "a\tb", "a\U0001f600b"])
+    def test_rejects_labels_ado_refuses(api_call: ApiCall, label: str) -> None:
+        """Labels ADO rejects raise before any request is sent."""
+        with (
+            patch.object(requests.Session, "request") as mock_req,
+            pytest.raises(ValueError, match="Invalid pull request label"),
+        ):
+            post_pull_request_label(api_call, label)
+        mock_req.assert_not_called()
 
 
 class TestDeletePrLabel:

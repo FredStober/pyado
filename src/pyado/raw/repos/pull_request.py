@@ -10,7 +10,13 @@ from typing import Any, TypeAlias
 from pydantic import Field
 from pydantic.networks import AnyUrl
 
-from pyado.raw._core import AdoBaseModel, ApiCall, Segment, _IdentityRef
+from pyado.raw._core import (
+    AdoBaseModel,
+    ApiCall,
+    Segment,
+    _IdentityRef,
+    _tag_name_error,
+)
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.repos.git import (
     ChangeTypeList,
@@ -844,13 +850,29 @@ def iter_pull_requests(
         skip += len(results.value)
 
 
+# Measured against ADO (2026-12): these get HTTP 500 (TF401265) as a label.
+_LABEL_FORBIDDEN = ",;"
+
+
 def post_pull_request_label(pr_api_call: ApiCall, label_name: str) -> None:
-    """Add a label to a pull request.
+    r"""Add a label to a pull request.
 
     Args:
         pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
         label_name: Name of the label to add.
+
+    Raises:
+        ValueError: If ADO would reject the label: it is empty or holds a
+            control character, a non-BMP character (emoji), ``,`` or ``;``.
+
+    Note:
+        ADO answers HTTP 404/400 when *deleting* a label by name if the name
+        holds one of ``% * + / : < > ? \\``, a space or is ``.``/``..``; those
+        labels can still be removed by passing the label id as the name.
     """
+    error_message = _tag_name_error("pull request label", label_name, _LABEL_FORBIDDEN)
+    if error_message is not None:
+        raise ValueError(error_message)
     pr_api_call.post(
         "labels",
         json=_PullRequestLabelRequest(name=label_name).model_dump(mode="json"),

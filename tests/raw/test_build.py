@@ -547,8 +547,39 @@ class TestPostBuildTag:
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            put_build_tag(api_call, "rel/1 #2?")
-        assert mock_req.call_args.kwargs["url"].endswith("/tags/rel%2F1%20%232%3F")
+            put_build_tag(api_call, "rel/1 #2")
+        assert mock_req.call_args.kwargs["url"].endswith("/tags/rel%2F1%20%232")
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        "tag",
+        [
+            "",
+            ".",
+            "..",
+            "/lead",
+            "trail ",
+            "a%b",
+            "a*b",
+            "a+b",
+            "a:b",
+            "a<b",
+            "a>b",
+            "a?b",
+            "a\\b",
+            "a\tb",
+            "a\nb",
+            "a\U0001f600b",
+        ],
+    )
+    def test_rejects_tags_ado_refuses(api_call: ApiCall, tag: str) -> None:
+        """Tags ADO rejects or rewrites raise before any request is sent."""
+        with (
+            patch.object(requests.Session, "request") as mock_req,
+            pytest.raises(ValueError, match="Invalid build tag"),
+        ):
+            put_build_tag(api_call, tag)
+        mock_req.assert_not_called()
 
 
 class TestDeleteBuildTag:

@@ -20,6 +20,7 @@ from pyado.raw._core import (
     ApiCall,
     Segment,
     _IdentityRef,
+    _tag_name_error,
 )
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.core.project import ProjectInfo
@@ -725,8 +726,13 @@ def iter_build_tags(build_api_call: ApiCall) -> Iterator[str]:
     yield from _BuildTagResults.model_validate(response).value
 
 
+# Measured against ADO (2026-12): these get HTTP 400/404 as a build tag.  Every
+# other printable ASCII character, spaces and BMP Unicode are accepted.
+_BUILD_TAG_FORBIDDEN = "%*+:<>?\\"
+
+
 def put_build_tag(build_api_call: ApiCall, tag: str) -> list[str]:
-    """Add a tag to a build.
+    r"""Add a tag to a build.
 
     Sends ``PUT build/builds/{id}/tags/{tag}``.  It was called ``post_build_tag``
     before 2026-11; the name now matches the HTTP verb like every other raw
@@ -738,7 +744,23 @@ def put_build_tag(build_api_call: ApiCall, tag: str) -> list[str]:
 
     Returns:
         Updated list of all tags on the build.
+
+    Raises:
+        ValueError: If ADO would reject or silently rewrite the tag: it is
+            empty, ``.`` or ``..``, starts with ``/``, ends with a space,
+            or holds a control character, a non-BMP character (emoji) or one
+            of ``% * + : < > ? \\``.
     """
+    error_message = _tag_name_error("build tag", tag, _BUILD_TAG_FORBIDDEN)
+    if error_message is None and (
+        tag in {".", ".."} or tag.startswith("/") or tag.endswith(" ")
+    ):
+        error_message = (
+            f"Invalid build tag {tag!r}: ADO rejects it or rewrites it "
+            "(dot-only, leading '/' or trailing space)"
+        )
+    if error_message is not None:
+        raise ValueError(error_message)
     response = build_api_call.put("tags", Segment(tag), version="7.1")
     return _BuildTagResults.model_validate(response).value
 

@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 import os
+import unicodedata
 from contextlib import suppress
 from dataclasses import dataclass
 from html.parser import HTMLParser
@@ -44,6 +45,8 @@ __all__ = [
     "JsonPatchRemove",
     "get_session",
 ]
+
+_MAX_BMP_CODE_POINT = 0xFFFF
 
 # `OAuth` scope for Azure DevOps
 _ADO_GRAPH_SCOPE = "499b84ac-1321-427f-aa17-267ca6975798/.default"
@@ -251,6 +254,36 @@ _TRANSIENT_ERRORS = (
     requests.exceptions.ConnectionError,
     requests.exceptions.ChunkedEncodingError,
 )
+
+
+def _tag_name_error(kind: str, name: str, forbidden: str) -> str | None:
+    """Describe why ADO refuses or silently rewrites a tag or label name.
+
+    Args:
+        kind: What the name is (``"build tag"``, ``"pull request label"``), for
+            the message.
+        name: The name to check.
+        forbidden: Characters the endpoint rejects.
+
+    Returns:
+        An error message, or ``None`` if the name is non-empty and holds no
+        control character, no character outside the Basic Multilingual Plane
+        (ADO drops or rejects it) and none of the *forbidden* characters.
+    """
+    bad = sorted(
+        {
+            char
+            for char in name
+            if char in forbidden
+            or unicodedata.category(char) == "Cc"
+            or ord(char) > _MAX_BMP_CODE_POINT
+        }
+    )
+    if not name:
+        return f"Invalid {kind} {name!r}: empty"
+    if bad:
+        return f"Invalid {kind} {name!r}: unsupported characters {bad!r}"
+    return None
 
 
 @dataclass(frozen=True)
