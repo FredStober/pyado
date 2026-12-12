@@ -16,7 +16,7 @@ from pyado.oop import (
     Repository,
     Tag,
 )
-from pyado.raw import PullRequestStatus
+from pyado.raw import PullRequestMergeStatus, PullRequestStatus
 from tests.integration.raw._support import _take, console
 
 
@@ -75,9 +75,12 @@ def _read_files(repo: Repository, commits: list[Commit], branch: str | None) -> 
         repo.get_item_by_tag("/README.md", tag_ref)
         repo.check_file_exists_by_tag("/README.md", tag_ref)
     # iter_items_by_ref, get_item_by_ref, check_file_exists_by_ref (PR merge ref)
-    active_prs = list(
-        _take(repo.iter_pull_requests(status=PullRequestStatus.ACTIVE), 1)
-    )
+    # ADO only creates the merge ref for PRs that merge cleanly.
+    active_prs = [
+        pr
+        for pr in _take(repo.iter_pull_requests(status=PullRequestStatus.ACTIVE), 50)
+        if pr.info.merge_status == PullRequestMergeStatus.SUCCEEDED
+    ][:1]
     if active_prs:
         pr_ref = f"refs/pull/{active_prs[0].id}/merge"
         list(repo.iter_items_by_ref(ref=pr_ref))
