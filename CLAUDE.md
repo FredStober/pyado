@@ -84,7 +84,7 @@ verifies that every public OOP class is referenced in at least one integration t
 2. Export new public symbols from `raw/__init__.py` and `pyado/__init__.py`.
 3. If the endpoint needs payload construction, pagination, or multi-step logic, add a helper in the matching `oop/<area>/_<domain>.py` and a method on the relevant OOP class.
 4. Unit tests in `tests/raw/` or `tests/oop/` must keep coverage at 100% — run `uv run pytest tests/` to verify.
-5. Update `docs/usage.md` for any user-facing additions.
+5. Update the matching page in `docs/guides/` for any user-facing additions.
 
 ## Style
 

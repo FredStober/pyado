@@ -414,7 +414,7 @@ new higher-level helper:
 
 4. **Tests.** Add unit tests. Coverage must remain at 100%.
 
-5. **Docs.** Add an example to `docs/usage.md` if the new function is
+5. **Docs.** Add an example to the matching page in `docs/guides/` if the new function is
    user-facing.
 
 ### Example: adding a new `raw/` function
@@ -472,11 +472,11 @@ $ uv run --group docs --with sphinx-autobuild sphinx-autobuild docs docs/_build/
 | File | Purpose |
 |---|---|
 | `docs/conf.py` | Sphinx configuration (extensions, theme) |
-| `docs/index.md` | Landing page; pulls top section of `README.md` via `{include}` |
-| `docs/usage.md` | Full usage guide with worked examples - see also [Usage Guide] |
-| `docs/reference.md` | API reference - auto-generated from module docstrings |
+| `docs/index.md` | Landing page and top-level navigation |
+| `docs/getting-started/` | Installation, quick start, authentication, concepts |
+| `docs/guides/` | One task-oriented page per area, with worked examples - see also [Usage Guide] |
+| `docs/reference/` | Object and raw API reference (autodoc from docstrings) and the quick reference |
 | `docs/AGENT.md` | Compact API reference for agent/LLM consumption |
-| `docs/quick_reference.md` | One-page signature summary |
 | `docs/alternatives.md` | Comparison with `azure-devops` and raw `requests` |
 | `docs/contributing.md` | This contributor guide, rendered on the docs site |
 
@@ -489,7 +489,7 @@ $ uv run --group docs --with sphinx-autobuild sphinx-autobuild docs docs/_build/
 
 1. Fork the repo and create a branch from `main`.
 2. Open an issue first if the change is non-trivial - discuss the approach.
-3. Make your changes, add tests, update `docs/usage.md` if adding user-facing
+3. Make your changes, add tests, update the matching page in `docs/guides/` if adding user-facing
    functionality.
 4. Ensure the full check suite passes locally: `uv run prek run -a`.
 5. Open a pull request. The PR description should explain *why*, not just what.
@@ -499,11 +499,11 @@ $ uv run --group docs --with sphinx-autobuild sphinx-autobuild docs docs/_build/
 - Test suite passes; coverage stays at 100%.
 - All linting and type-checking checks pass.
 - New public functions have Google-style docstrings.
-- `docs/usage.md` is updated for any new user-facing functionality.
+- The matching `docs/guides/` page is updated for any new user-facing functionality.
 
 <!-- github-only -->
 
-[Usage Guide]: docs/usage.md
-[Usage guide]: docs/usage.md
-[Quick reference]: docs/quick_reference.md
+[Usage Guide]: docs/guides/index.md
+[Usage guide]: docs/guides/index.md
+[Quick reference]: docs/reference/quick-reference.md
 [code of conduct]: CODE_OF_CONDUCT.md

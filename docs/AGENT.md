@@ -45,8 +45,8 @@ of `pat`, `bearer_token`, `azure_credentials` (any azure-identity credential) or
 a ready `session`.  Without arguments it reads `AZURE_DEVOPS_ORG` and
 `AZURE_DEVOPS_EXT_PAT`.
 
-**See also:** [quick_reference.md](quick_reference.md) for a one-page summary,
-[usage.md](usage.md) for worked examples.
+**See also:** [quick-reference](reference/quick-reference.md) for a one-page summary,
+[the guides](guides/index.md) for worked examples.
 
 ## The ApiCall object
 
@@ -82,7 +82,7 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.16.1 by `scripts/gen_agent_md.py`: 67 OOP names, 829 raw names, 549 names at the top level.
+Generated from pyado 0.16.3 by `scripts/gen_agent_md.py`: 67 OOP names, 829 raw names, 549 names at the top level.
 
 ---
 

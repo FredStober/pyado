@@ -5,5 +5,5 @@ end-before: <!-- github-only -->
 ```
 
 [code of conduct]: codeofconduct
-[Usage Guide]: usage.md
-[Quick reference]: quick_reference.md
+[Usage Guide]: guides/index.md
+[Quick reference]: reference/quick-reference.md

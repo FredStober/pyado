@@ -118,5 +118,5 @@ design.
 
 [azure-devops-pkg]: https://pypi.org/project/azure-devops/
 [pydantic]: https://docs.pydantic.dev/
-[api reference]: reference
-[usage guide]: usage
+[api reference]: reference/oop-api
+[usage guide]: guides/index

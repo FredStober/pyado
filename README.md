@@ -324,7 +324,7 @@ overview to help you decide which package fits your use case.
 
 ## Further reading
 
-- **[Full usage guide][usage]** - every domain with detailed examples including the raw API
+- **[Guides][usage]** - one page per area with detailed examples, including the raw API
 - **[API reference][read the docs]** - auto-generated from docstrings
 - **[Contributor Guide]** - coding standards, architecture, and how to get started
 - **[Alternatives][alternatives]** - side-by-side comparison with `azure-devops` and raw `requests`
@@ -353,5 +353,5 @@ Please [file an issue] with a detailed description of the problem.
 [uv]: https://docs.astral.sh/uv/
 [license]: https://github.com/fredstober/pyado/blob/main/LICENSE
 [contributor guide]: https://github.com/fredstober/pyado/blob/main/CONTRIBUTING.md
-[usage]: https://github.com/fredstober/pyado/blob/main/docs/usage.md
+[usage]: https://github.com/fredstober/pyado/blob/main/docs/guides/index.md
 [alternatives]: https://github.com/fredstober/pyado/blob/main/docs/alternatives.md

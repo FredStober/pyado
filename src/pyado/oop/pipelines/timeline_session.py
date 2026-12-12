@@ -1038,8 +1038,8 @@ class TimelineSession:
         ``span style``, ``font``, ``br``, ``img`` with an ``https`` source)
         render; mermaid, math, footnotes, ``:emoji:`` shortcodes and ``data:``
         images do not, and scripts, ``style``, ``svg``, ``iframe`` and ``on*``
-        handlers are removed.  See ``docs/usage.md``, section "What a summary
-        can contain", and :func:`pyado.raw.put_record_summaries`.
+        handlers are removed.  See ``docs/guides/task-callbacks.md``, section "What a
+        summary can contain", and :func:`pyado.raw.put_record_summaries`.
 
         Args:
             target: The record (Task or Job) that owns the files.
