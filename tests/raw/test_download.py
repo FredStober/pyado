@@ -32,6 +32,11 @@ def test_downloads_bytes_from_ado_host() -> None:
         "https://dev.azure.com.evil.example.com/x",
         "http://dev.azure.com/o/x",
         "file:///etc/passwd",
+        "https://evil.westeurope.cloudapp.azure.com/x.png",
+        "https://dev.azure.com@evil.example.com/x",
+        "https://user:pw@dev.azure.com/x",  # pragma: allowlist secret
+        "https://dev.azure.com:8443/x",
+        "https://dev.azure.com:bad/x",
     ],
 )
 def test_rejects_foreign_or_insecure_urls(url: str) -> None:
@@ -40,3 +45,19 @@ def test_rejects_foreign_or_insecure_urls(url: str) -> None:
     with pytest.raises(ValueError, match="Refusing"):
         get_ado_url_bytes(session, url)
     session.request.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://vssps.dev.azure.com/o/_apis/x",
+        "https://myorg.visualstudio.com/p/_apis/x",
+        "https://dev.azure.com:443/o/x",
+    ],
+)
+def test_accepts_known_ado_hosts(url: str) -> None:
+    """Allows exact ADO service hosts and legacy org hosts."""
+    response = _make_mock_response()
+    response.content = b"x"
+    with patch.object(requests.Session, "request", return_value=response):
+        assert get_ado_url_bytes(requests.Session(), url) == b"x"
