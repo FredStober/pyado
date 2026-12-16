@@ -249,8 +249,14 @@ class PipelineRunRequest(AdoBaseModel):
 class JobFeedPayload(AdoBaseModel):
     """Payload for the job feed (append timeline record feed) endpoint.
 
-    ``count`` must equal ``len(value)``.  See :func:`post_job_feed` for the
-    live-only, job-record-targeted behaviour of the feed.
+    Send ``count == len(value)``: ADO ignores a ``count`` that disagrees (all
+    values are drawn).  See :func:`post_job_feed` for the live-only,
+    job-record-targeted behaviour of the feed.
+
+    The agent's own feed protocol also carries ``stepId`` and ``startLine``;
+    this model does not, because they changed nothing the portal shows live
+    (a line with ``stepId`` of another task was drawn in the pane of the
+    selected task, and ``startLine`` had no visible effect).
     """
 
     value: list[str]
@@ -696,17 +702,34 @@ def post_job_feed(job_api_call: ApiCall, payload: JobFeedPayload) -> None:
     """Sends messages to feed of the running task.
 
     The feed is the *transient live console* of a running build, not a log.
-    Behaviour measured against a live ``InvokeRESTAPI`` task (browser DOM
-    polled without reloads):
+    Behaviour measured against a live organisation (the page was read through
+    the browser DOM without reloads, and through the portal's own SignalR
+    traffic):
 
     * **Target the Job record.** ``job_api_call`` must come from
       :func:`get_job_api_call` with the *job* id (the task record's
-      ``parent_id``).  Posting to the task record is also accepted (HTTP 204)
-      but its lines show up late and in batches instead of live.
-    * **Live only, never persisted.**  A line renders in the open task pane
-      within about 0.2 s of the POST.  A page reload or navigation discards
-      it, and lines sent while no page is open are never shown later.  Use
-      :func:`post_job_logs` for anything that must remain readable.
+      ``parent_id``).  The portal subscribes once per build
+      (``BuildDetailHub.WatchBuild``) and the server pushes every post, to any
+      record, as a ``logConsoleLines`` message carrying that record id.  The
+      page appends all of them to **one buffer** that every task and subtask
+      pane shows.  The pane is redrawn when a row is selected and when a line
+      for the selected row's own job arrives; posting to a *task* record is
+      accepted (HTTP 204) and delivered, but its line only appears at the next
+      redraw, so a job post is the way to get a line shown immediately.
+    * **No separation.**  Two jobs with two tasks and two subtasks each,
+      posting concurrently, all appeared in every task and subtask pane.  A
+      task (or job) cannot be addressed separately: tag the lines.  A job row
+      shows no feed and clears the buffer.
+    * **Live only, never persisted.**  A line renders in the open pane within
+      about 0.2 s (median; 1.6 s at most) of the POST.  A page reload or
+      navigation discards it, and lines sent while no page is open are never
+      shown later.  Use :func:`post_job_logs` for anything that must remain
+      readable.
+    * **No validation.**  Any record id, a completed task or job, a pending
+      task, the plan id or another plan's ids all answer 204.  Only the project
+      *name* in the URL (instead of its GUID) fails, with HTTP 400.
+    * **Size.**  300 and 1000 lines in one call, and single lines of 20 000 and
+      200 000 characters, were drawn in full.  ``count`` is ignored.
     * **Not written to the log**; the two are independent.
     * Wait a few seconds after the task starts before the first call; the
       ADO handler waits 10 s so the record is ready.
@@ -740,6 +763,11 @@ def post_job_logs(log_api_call: ApiCall, message: str) -> None:
     * An append made before the log is attached to a record is kept.  Text
       appended after ``TaskCompleted`` can be read through the build logs API
       but the portal's task pane does not show it.
+    * **The portal reads a log when the page loads.**  Text appended while a
+      pane is open never appears in that pane (45 s watched; touching the
+      record or selecting the row again did not help): reload the page.  On a
+      fresh page, appends made before and after a virtual task was completed
+      were shown; a task completed as ``skipped`` shows no log at all.
     * A record that an outsider created has no log until one is allocated
       (:func:`post_new_log`) and attached; a *running agent task* gets one the
       same way (allocate, attach with :func:`patch_timeline_records`, append).
@@ -761,7 +789,10 @@ def post_job_event(plan_api_call: ApiCall, payload: JobEventPayload) -> None:
     is rejected with HTTP 500 ("session not found").  For an ``InvokeRESTAPI``
     step use the ``id`` and ``parent_id`` of that step's own timeline record
     (found by its display name) as ``task_id`` and ``job_id``, not the
-    ``SYSTEM_TASKINSTANCEID`` / ``SYSTEM_JOBID`` variables.
+    ``SYSTEM_TASKINSTANCEID`` / ``SYSTEM_JOBID`` variables.  It does not work
+    for a *virtual* record you created: ADO answers HTTP 500 ("orchestration
+    session … not found") and the record stays ``inProgress``; complete such
+    a record with :func:`patch_timeline_records` instead.
 
     Behaviour measured against a live organisation:
 

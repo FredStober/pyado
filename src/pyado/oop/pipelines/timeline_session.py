@@ -17,6 +17,16 @@ shaped the design are:
   job runs no script, so the lifetime of its own token, and whether its timeout
   governs a token used against it, was not measured.
 * Feed lines go to the **job** record, are shown live and are never stored.
+  The portal keeps one buffer per page and shows all of it in every task and
+  subtask pane, whichever job, task or subtask a line was posted to: nothing
+  separates producers, so tag each line.  A pane redraws when a row is selected
+  and when a line arrives for the selected row's own job (see :meth:`feed`).
+* The persistent log of a virtual task is read when a page loads: text appended
+  while a pane is open never appears in that pane, only after a reload
+  (see :meth:`append_log`).
+* ``TaskCompleted`` is for the agentless step only.  For a virtual record it
+  returns HTTP 500 and changes nothing; finish virtual records with
+  :meth:`finish`.
 * A record id that already exists is overwritten (upsert); ``type`` and
   ``parent_id`` stay as first created; a partial update of an unknown id is
   rejected; a rerun keeps the old ``result``, so give it a new id.
@@ -156,6 +166,8 @@ class _RecordWrite(AdoBaseModel):
     percent_complete: int | None = None
     issues: list[BuildIssue] | None = None
     ref_name: str | None = None
+    # Wire name of ``user_data``; see :meth:`TimelineSession.set_state`.
+    user_data: str | None = Field(default=None, alias="resultCode")
     order: int | None = None
     attempt: int | None = None
     start_time: datetime | None = None
@@ -715,6 +727,7 @@ class TimelineSession:
         record_id: UUID,
         ref_name: str | None,
         order: int | None,
+        user_data: str | None,
     ) -> TimelineTarget:
         """Create (or upsert) a record below *under*.
 
@@ -731,6 +744,7 @@ class TimelineSession:
             attempt=1,
             start_time=now if state != BuildRecordState.PENDING else None,
             ref_name=ref_name,
+            user_data=user_data,
             order=order,
             last_modified="0001-01-01T00:00:00",
             previous_attempts=[],
@@ -763,6 +777,7 @@ class TimelineSession:
         state: BuildRecordState = BuildRecordState.IN_PROGRESS,
         icon: StatusIcon | str | None = None,
         order: int | None = None,
+        user_data: str | None = None,
     ) -> TimelineTarget:
         """Create a virtual job.
 
@@ -796,6 +811,7 @@ class TimelineSession:
                 chosen **here and cannot be changed later**: ADO stores a
                 ``refName`` only the first time it is set.
             order: Sort position among the siblings (see :class:`RecordOrder`).
+            user_data: Free text kept on the record, see :meth:`set_state`.
 
         Returns:
             The created record.
@@ -824,6 +840,7 @@ class TimelineSession:
             ),
             ref_name=str(self._default_icon if icon is None else icon),
             order=order,
+            user_data=user_data,
         )
 
     def create_task(
@@ -836,8 +853,16 @@ class TimelineSession:
         state: BuildRecordState = BuildRecordState.IN_PROGRESS,
         icon: StatusIcon | str | None = None,
         order: int | None = None,
+        user_data: str | None = None,
     ) -> TimelineTarget:
         """Create a virtual task below a Job or another Task.
+
+        Note:
+            A virtual task has no log and no live stream of its own.  The page's
+            one feed buffer is shown in every task pane (:meth:`feed`), and its
+            persistent log is created on first use
+            (:meth:`append_log` with ``create=True``) and shown after a page
+            load.  Complete it with :meth:`finish`, never with :meth:`complete`.
 
         Warning:
             The portal draws Task nesting two levels deep (a task under a task);
@@ -858,6 +883,7 @@ class TimelineSession:
                 chosen **here and cannot be changed later**: ADO stores a
                 ``refName`` only the first time it is set.
             order: Sort position among the siblings (see :class:`RecordOrder`).
+            user_data: Free text kept on the record, see :meth:`set_state`.
 
         Returns:
             The created record.
@@ -892,6 +918,7 @@ class TimelineSession:
             ),
             ref_name=str(self._default_icon if icon is None else icon),
             order=order,
+            user_data=user_data,
         )
 
     def _task_depth(self, target: TimelineTarget) -> int:
@@ -914,17 +941,26 @@ class TimelineSession:
         state: BuildRecordState | None = None,
         result: BuildRecordResult | None = None,
         percent: int | None = None,
+        user_data: str | None = None,
     ) -> None:
-        """Update a record's state, result or progress.
+        """Update a record's state, result, progress or user data.
 
         ``result`` cannot be cleared once set, so only send a result when the
         record is finished.  Progress shows on running rows only.
+
+        Note:
+            ``user_data`` reuses the timeline record's ``resultCode`` field, which
+            neither ADO's portal nor pyado uses otherwise.  It is not a feature
+            of ADO: do not rely on it being shown or kept, and read it back
+            as :attr:`~pyado.raw.BuildRecordInfo.result_code`.
 
         Args:
             target: The record.
             state: New state.
             result: New result.
             percent: Progress, 0 to 100.
+            user_data: Free text to keep on the record (a count, a marker);
+                ``None`` leaves it as it is.
         """
         finishing = state == BuildRecordState.COMPLETED
         write = _RecordWrite(
@@ -932,6 +968,7 @@ class TimelineSession:
             state=state,
             result=result,
             percent_complete=percent,
+            user_data=user_data,
             finish_time=datetime.fromtimestamp(self._clock(), UTC)
             if finishing
             else None,
@@ -944,6 +981,13 @@ class TimelineSession:
         result: BuildRecordResult = BuildRecordResult.SUCCEEDED,
     ) -> None:
         """Mark a record completed with *result*.
+
+        Warning:
+            A task finished as ``skipped`` shows **no log** in the portal, not
+            even on a freshly loaded page, although the log exists and can be
+            read through the logs API.  ``succeeded`` and ``failed`` tasks show
+            their log.  Feed lines sent after a record was completed were not
+            seen in the measured runs.
 
         Args:
             target: The record.
@@ -997,8 +1041,48 @@ class TimelineSession:
 
         Feed lines go to the **job** record, show within a fraction of a
         second in a page that is open, and are never stored: a reload drops
-        them.  Use :meth:`append_log` for anything that must stay.  Lines sent
-        after the step was completed are accepted and never shown.
+        them.  Use :meth:`append_log` for anything that must stay.
+
+        **There is one console per page, not per job or task.**  The portal
+        buffers every feed line it receives, whichever record it was posted to,
+        and shows that whole buffer in the pane of every task or subtask row you
+        select.  With two jobs, four tasks and eight subtasks posting
+        concurrently, each task and subtask pane showed the lines of all 14
+        producers.  A task cannot be addressed and jobs are not isolated: put
+        the job and task name into every line.
+
+        **When does a line appear in an open pane?**  The pane is redrawn when
+        a row is selected (it then shows everything received so far) and when a
+        line for the **selected row's own job** arrives.  That redraw also
+        reveals what the page received for other records since the last redraw,
+        but not lines that arrive after the job's own line; those wait for the
+        next one.  So a line posted to the job is shown within about 0.2 s,
+        while a line posted to a task or subtask record is delivered, buffered
+        and only shown at the next redraw.  Post to the job, and send a
+        heartbeat line to it if other lines must become visible without a click.
+        In the measured run a post to the selected row's own job coincided with
+        something being drawn in 22 of 24 visits.
+
+        Note:
+            A job row shows no feed, and selecting it clears the buffer.  The
+            buffer starts empty when the page loads: a new tab or a reload shows
+            nothing of earlier lines.  Measured (one run, Azure DevOps
+            Services): 300 and 1000 lines in one call, and single lines of
+            20 000 and 200 000 characters, were drawn in full; the ``count`` of a
+            payload that disagrees with the number of lines is ignored.  The
+            endpoint validates nothing: an unknown record, a completed task or
+            another plan also answer 204.  Feed lines render with the same
+            rules as log lines (``log_format``), except that a ``##[group]`` is
+            **not** collapsed in the feed and a carriage return starts a new
+            line instead of dropping the text before it.  A virtual task inside a
+            native agent job shares the buffer with the agent's own live log.
+
+        Warning:
+            Lines sent after a record was completed, or to a completed job, were
+            not seen in the measured runs.  The behaviour of an early run, where
+            re-selecting a row sometimes brought lines back and sometimes not,
+            is explained only in part by the rule above; do not depend on
+            details beyond it.
 
         Args:
             step: A Task (its job is used) or a Job record.
@@ -1122,9 +1206,17 @@ class TimelineSession:
 
         For a native task the log is already attached but may take a few
         seconds to appear, so the call waits.  For a record you created pass
-        ``create=True`` to allocate and attach a log on first use.  Appended
-        text shows in the portal after a reload, not live.  The log id is
-        remembered, so only the first append of a record reads the timeline.
+        ``create=True`` to allocate and attach a log on first use.  The log id
+        is remembered, so only the first append of a record reads the timeline.
+
+        The portal reads a log when the page loads.  Text appended while the
+        pane is open **never appears there**: not after 45 s, not after the
+        record was touched, not after selecting the row again.  Load the page
+        again to see it (use :meth:`feed` for output that must show live).  For
+        a virtual task this was measured to work before and after the task was
+        finished, except that a task finished as ``skipped`` shows no log.  The
+        ``Final logs are missing`` banner did not appear for a running virtual
+        task, with or without a log.
 
         Warning:
             ADO ends every append with a CR LF pair, so two appends are never
@@ -1165,7 +1257,10 @@ class TimelineSession:
     ) -> None:
         """Complete the agentless step so the pipeline continues.
 
-        Only the System token can do this (a PAT gets HTTP 500).  The token
+        Only the System token can do this (a PAT gets HTTP 500).  It is for the
+        agentless step only: for a *virtual* record ADO answers HTTP 500
+        (``orchestration session … not found``) and the record stays as it
+        was, so finish those with :meth:`finish`.  The token
         expires at issue time + the ``timeoutInMinutes`` of the job it was
         issued to + 15 minutes (measured on agent jobs; for an agentless job
         that was not measured), so make sure that job outlives the workflow.

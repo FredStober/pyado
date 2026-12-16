@@ -502,8 +502,8 @@ TimelineSession.from_tokens(*, org_name, project_id, build_id, admin_token, syst
 .report_issues(target, issues: list[BuildIssue]) -> None
 .batch()                                  # one PATCH for the writes inside
 
-.feed(step, *lines) -> None               # live only; goes to the job record
-.append_log(target, text, *, create=False, wait=60.0) -> None
+.feed(step, *lines) -> None               # live only; post goes to the JOB record; ONE buffer per page is shown in every task pane (no separation)
+.append_log(target, text, *, create=False, wait=60.0) -> None   # shown after a page load, never live; skipped task: not shown
 .attach_log(target) -> int
 .complete(step, *, succeeded=True, result=None) -> None   # System token; result: JobEventResult (succeeded/failed/skipped)
 

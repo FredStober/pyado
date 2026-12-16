@@ -84,7 +84,10 @@ post_job_feed(job_api, JobFeedPayload(value=lines, count=len(lines)))
 :::{note}
 Feed lines are transient: they show in a page that is open, within a fraction of
 a second, and are gone after a reload.  Build `job_api` for the **job** record
-(the task's `parent_id`), not the task record.
+(the task's `parent_id`), not the task record: a post to a task record is
+accepted (HTTP 204) and reaches the page, but it only shows at the next redraw
+of the pane.  The page has one feed buffer that every task pane shows, so lines
+of other jobs and tasks appear too (below).
 :::
 
 Log lines are appended to the persistent task log:
@@ -307,6 +310,35 @@ call near 1 MiB and do not split a multi-byte character across calls.  Text
 appended after `complete()` can be read through the logs API but is not shown in
 the task pane.
 
+#### Feed and logs of virtual tasks
+
+What the portal shows for a virtual job or task you created (measured against
+Azure DevOps Services; one organisation, one portal version):
+
+| Question | Answer |
+|---|---|
+| Where does a live line go? | `feed(step, ...)` posts to the **job** record.  The page keeps **one buffer** of every feed line it receives, whichever record it was posted to, and shows all of it in the pane of every task or subtask row.  One task cannot be addressed alone: put job and task name in the text.  A job row shows no feed and clears the buffer. |
+| Do two jobs interfere? | **Completely.**  Two jobs with two tasks and two subtasks each, 14 producers, one line per second in total: every task and subtask pane showed the lines of **all** producers, both jobs, all levels.  Tag every line. |
+| Post to a task record instead? | Accepted (204) and delivered, but the pane is redrawn only when a row is selected or when a line for the selected row's **own job** arrives.  A job post is therefore shown within ~0.2 s and also reveals everything buffered from other records before it; lines posted after it wait for the next one.  `stepId` in the body changed nothing. |
+| How fast? | 0.2 s median, 1.6 s at most. |
+| How much? | 300 and 1000 lines in one call, and single lines of 20 000 and 200 000 characters, were drawn in full.  A `count` that disagrees with the number of lines is ignored.  The endpoint validates nothing (unknown ids answer 204 too). |
+| Does it stay? | Not past the page.  A reload or a new tab starts with an empty buffer.  Selecting a task row shows everything received since the page loaded or since the last job row was selected. |
+| After completion? | Lines sent after the record (or its job) was completed were not seen in the measured runs. |
+| Persistent log | `append_log(target, text, create=True)`.  The portal reads the log when the page loads: text appended while a pane is open **never appears there** (not after 45 s, not after touching the record, not after selecting the row again).  Reload to see it. |
+| Log after completion | Shown on a freshly loaded page, also text appended after the task was finished.  A task finished as `skipped` shows **no log** at all. |
+| Completing a virtual record | `finish(...)` (a record PATCH).  `complete(...)` / `TaskCompleted` is for the agentless step only: for a virtual record ADO answers HTTP 500 and nothing changes. |
+| Task in a native agent job | Works the same.  Feed lines appear in its pane interleaved with the agent's own live log. |
+| Nesting | A task under a task is drawn and selectable; a third level is accepted and not drawn. |
+
+So a workflow that wants live output and a durable record writes **both**:
+`feed` for the open page, `append_log` for whoever loads the page later.
+
+```python
+session.feed(step, "[branch A] deploying...")  # live, gone after a reload
+session.append_log(branch, "deploying...\n", create=True)  # read after a page load
+session.finish(branch)  # not session.complete(branch)
+```
+
 #### Ids, retries and completion
 
 | Method | Effect |
@@ -381,7 +413,11 @@ log.error("failed")  # coloured, but no build issue
 session.append_log(step, log.text())  # log.lines() gives a list for feed(*lines)
 ```
 
-Marker lines only colour the text.  Issues come from `report_issues`.  The
+Marker lines only colour the text.  Issues come from `report_issues`.  Feed and
+log render a line with the same rules (130 shapes, same CSS class and same
+visible text in every case found in both).  Two differences: the log collapses
+the lines of a `group`, the feed shows them; and in the log a carriage return
+drops the text before it while in the feed it starts a new line.  The
 module `pyado.oop.pipelines.log_format` also offers the same builders as
 plain functions (`error`, `warning`, `debug`, `info`, `section`, `command`,
 `group`, `ansi`, `format_line`, `sanitize`) for code that formats a single

@@ -58,17 +58,20 @@
     that step's job.
 
 20. **Feed goes to the Job record, not the Task record.**  Post to
-    `.../records/{job_id}/feed`.  It renders live in the open pipeline view
-    within ~0.2 s and is never stored: a reload or navigation discards it.
-    Posting to the task record is accepted (204) but shows up late and in
-    batches.
+    `.../records/{job_id}/feed`.  A line posted to the job renders in the open
+    pipeline view within ~0.2 s (median; 1.6 s at most) and is never stored: a
+    reload or navigation discards it.  Posting to the task record is accepted
+    (204) and delivered, but its line is shown only at the next redraw of the
+    pane (an earlier note said "late, in batches" and a later one "never": the
+    first was closer).  The page has one buffer for all feed lines; see 28.
 
 21. **A native task already has its log attached** when it first shows
     `inProgress`; a record you create has none.  For your own records, the
     allocate / attach / append order is not enforced: an append before the
     attach is accepted and kept.  Parallel appends are all kept but their
     order is not preserved.  Appended text renders in the portal after a
-    reload, not live.
+    reload, not live: a pane that is already open never shows it (45 s
+    watched; a record touch or selecting the row again does not help).
 
 22. **Log appends must use `Content-Type: application/octet-stream` to work
     with a PAT.**  `text/plain` and `application/json` return HTTP 400 for a
@@ -117,8 +120,11 @@
     the rest, but anything before the marker makes the viewer cut about nine
     characters, and a second marker of the same type later in the line cuts
     the text before it.  `##[error]`, `##[warning]`, `##[debug]` and
-    `##[info]` can appear anywhere.  Carriage returns split the line and
-    256-colour ANSI codes are ignored.
+    `##[info]` can appear anywhere.  In the log a carriage return splits the
+    line and drops the text before it; in the feed it starts a new line and
+    loses nothing.  256-colour ANSI codes are ignored.  A `##[group]` is
+    collapsed in the log and **expanded in the feed**.  Otherwise feed and log
+    gave the same class and the same visible text for every one of 130 shapes.
 
 27. **After a stage retry the old job and its records are gone from the
     current timeline.**  The retried stage gets new job and task ids; the old
@@ -127,3 +133,47 @@
     the swept job and is never shown, so re-resolve the job id for every call.
     Chosen record ids from the earlier attempt can be created again under the
     new job.
+
+28. **Feed has one buffer per page, shown in every task pane.**  The portal
+    opens one SignalR subscription per page (`BuildDetailHub.WatchBuild` for
+    the build) and receives every feed post as
+    `logConsoleLines {lines, timelineRecordId, stepRecordId}`; `stepRecordId` is
+    the zero GUID unless the body carries `stepId`, and the pane ignores it.
+    The page appends every line, whichever record it was posted to, to one
+    buffer.  Measured with two jobs x two tasks x two subtasks (14 producers,
+    1 line per second in total, 10 s on each of the 14 rows, two passes):
+    every task and subtask pane showed the lines of **all** 14 producers, both
+    jobs, all levels; a job row showed none and selecting it restarted the
+    buffer.  So a task or job cannot be addressed: put job and task into the
+    text.  **A pane redraws** when a row is selected (all lines received so far
+    appear) and when a line for the **selected row's own job** arrives (22 of
+    24 visits); that redraw also shows what arrived for other records before
+    it, not what arrives after it.  To make lines visible without a click, send
+    a line to the job.  A virtual task inside a native agent job works the same
+    and shares the buffer with the agent's live log.  Feed validates nothing:
+    unknown record, another plan, the plan id, a completed or pending task all
+    answer 204; a project name instead of the GUID in the URL answers 400.
+
+29. **Feed size and shape.**  300 and 1000 lines in one call, 20 000- and
+    200 000-character lines, 20 posts in a row: all drawn in full.  `count` is
+    ignored (three values with `count=1` drew three lines).  An empty list or
+    an empty string answers 204.  Lines sent after the record or its job was
+    completed were not seen in the measured runs.  A reload, a new tab, or a page
+    opened later shows nothing of earlier lines (the buffer starts at page
+    load).  Earlier single-row experiments, in which re-selecting a row
+    sometimes brought lines back and sometimes not, are only partly explained
+    by the rule in 28.
+
+30. **Log of a virtual task.**  Allocate, attach and append all work (200).
+    The pane reads the log when the page loads, so appended text is invisible
+    in an open pane (gotcha 21) and visible on a fresh page, also text appended
+    after the task was completed with a PATCH.  A task completed as `skipped`
+    shows **no log** on a fresh page either, although the log API returns it.
+    The banner "Final logs are missing" did not appear for running virtual
+    tasks, with or without a log.
+
+31. **`TaskCompleted` is for the agentless step only.**  For a virtual record
+    (task id and its job id) ADO answers HTTP 500 `The orchestration session
+    ….cmdline1 not found` and the record stays `inProgress`.  Complete virtual
+    records with a record PATCH (`TimelineSession.finish`): `succeeded`,
+    `failed` and `skipped` showed as Success, Failed and Skipped.

@@ -10,8 +10,13 @@ exist instead of plain string formatting:
   anything precedes the marker, and cuts the text before a second marker of
   the same type on the same line.
 * ``##[error]``, ``##[warning]``, ``##[debug]`` and ``##[info]`` are never cut.
-* A carriage return splits a line and loses the text before it, and a null
-  byte corrupts the line.
+* In the **log** a carriage return splits a line and loses the text before
+  it; in the **feed** it starts a new line and nothing is lost.  A null byte
+  corrupts the line.
+* Feed and log use the same classes and the same marker rules (checked on all
+  130 shapes sent to a virtual task through both).  The one structural
+  difference is ``##[group]``: the log collapses the lines up to
+  ``##[endgroup]``, the feed shows them.
 * Marker lines colour the text but never create build issues; only the
   ``issues`` field of a timeline record does.
 """

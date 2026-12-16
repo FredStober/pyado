@@ -591,6 +591,18 @@ class TestWireFormat:
         session.set_state(task, percent=10)
         assert ado.patched == [{"id": str(task.record_id), "percentComplete": 10}]
 
+    def test_user_data_is_sent_as_result_code(
+        self, session: TimelineSession, ado: FakeAdo
+    ) -> None:
+        job = session.create_job("J", under=session.find("Phase"), user_data="7")
+        assert ado.patched[-1]["resultCode"] == "7"
+        ado.patched.clear()
+        session.set_state(job, user_data="8")
+        assert ado.patched == [{"id": str(job.record_id), "resultCode": "8"}]
+        task = session.create_task("T", under=job, user_data="9")
+        assert ado.patched[-1]["resultCode"] == "9"
+        assert task.type_name == "Task"
+
 
 class TestUpdate:
     """State, result, progress and issues."""
