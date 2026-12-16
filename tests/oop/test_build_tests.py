@@ -310,6 +310,20 @@ class TestRunWrites:
         assert mock_get.call_args.args[1:] == (7, 100000)
 
     @staticmethod
+    def test_add_results_without_read_back_skips_the_gets() -> None:
+        run = _run()
+        with (
+            patch(
+                f"{_PATH}.post_test_results",
+                return_value=[TestResultRef(id=100000)],
+            ),
+            patch(f"{_PATH}.get_test_result") as mock_get,
+        ):
+            refs = run.add_results([_result_create()], read_back=False)
+        assert [r.id for r in refs] == [100000]
+        mock_get.assert_not_called()
+
+    @staticmethod
     def test_complete_and_update_reread_the_run() -> None:
         run = _run()
         with (

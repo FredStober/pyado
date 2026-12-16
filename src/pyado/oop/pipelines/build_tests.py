@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, overload
 
 from pyado import raw
 from pyado.raw import (
@@ -14,6 +14,7 @@ from pyado.raw import (
     TestAttachmentType,
     TestResultCreate,
     TestResultInfo,
+    TestResultRef,
     TestResultUpdate,
     TestRunInfo,
     TestRunState,
@@ -89,7 +90,19 @@ class TestRun:
         """Re-read the run, including its counters, from the API."""
         self._info = raw.get_test_run(self.api_call, self.id)
 
-    def add_results(self, results: list[TestResultCreate]) -> list["TestResult"]:
+    @overload
+    def add_results(
+        self, results: list[TestResultCreate], *, read_back: Literal[True] = True
+    ) -> list["TestResult"]: ...
+
+    @overload
+    def add_results(
+        self, results: list[TestResultCreate], *, read_back: Literal[False]
+    ) -> list[TestResultRef]: ...
+
+    def add_results(
+        self, results: list[TestResultCreate], *, read_back: bool = True
+    ) -> list["TestResult"] | list[TestResultRef]:
         """Add results to the run.
 
         Post one clean set: every row becomes a test of the run.  The duration
@@ -97,12 +110,18 @@ class TestRun:
 
         Args:
             results: The result requests.
+            read_back: Read every created result back with one extra request
+                each.  Pass ``False`` for large uploads whose results are not
+                needed afterwards.
 
         Returns:
-            The created results, read back so ``outcome`` and the other fields
-            are filled.
+            With ``read_back`` the created results, read back so ``outcome``
+            and the other fields are filled; otherwise only the server-assigned
+            references, without any extra request.
         """
         refs = raw.post_test_results(self.api_call, self.id, results)
+        if not read_back:
+            return refs
         return [
             TestResult(self, raw.get_test_result(self.api_call, self.id, ref.id))
             for ref in refs
