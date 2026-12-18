@@ -81,7 +81,7 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.17.0 by `scripts/gen_agent_md.py`: 68 OOP names, 880 raw names, 625 names at the top level.
+Generated from pyado 0.18.0 by `scripts/gen_agent_md.py`: 68 OOP names, 888 raw names, 625 names at the top level.
 
 ---
 
@@ -337,6 +337,7 @@ The coverage of one build, as the API returns it.
 
 | Method | Description |
 |---|---|
+| `.refresh() -> None` | Re-read this entry (and the summary status) from the API. |
 | `.stat(label: str) -> CodeCoverageStats \| None` | Find one figure by label. |
 | `.percent(label: str = 'line') -> float \| None` | Covered share of one figure in percent. |
 
@@ -376,7 +377,7 @@ An ADO team dashboard.
 |---|---|---|
 | `.id` | `UUID` | Dashboard UUID - always known, no API call. |
 | `.name` | `str` | Dashboard name. |
-| `.widgets` | `list[WidgetInfo]` | Widget list - populated only after a full detail fetch. |
+| `.widgets` | `list[WidgetInfo]` | Widget list; fetches the dashboard when it came from a listing. |
 | `.info` | `DashboardInfo` | Full dashboard data as returned by the API. |
 | `.api_call` | `ApiCall` | Dashboard-level API call for direct use with pyado.raw functions. |
 | `.team` | `Team` | Team this dashboard belongs to - zero-cost. |
@@ -480,7 +481,7 @@ The Azure DevOps organisation scope.
 
 | Method | Description |
 |---|---|
-| `.get_project(name: str) -> Project` | Return a wrapper for a project by name, fetching details from the API. |
+| `.get_project(name: str, *, lazy: bool = False) -> Project` | Return a wrapper for a project by name, fetching details from the API. |
 | `.get_pull_request(pr_id: int) -> PullRequest` | Return a pull request by id without knowing its project. |
 | `.iter_projects() -> Iterator[Project]` | Iterate over all projects in the organisation. |
 | `.get_connection_data() -> ConnectionData` | Return connection metadata for this organisation. |
@@ -682,6 +683,7 @@ An Azure DevOps project resource.
 | `.id` | `UUID` | Project UUID (lazy-fetched if info was not supplied at construction). |
 | `.info` | `ProjectInfo` | Project data - lazy-fetched on first access if not given at construction. |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw functions. |
+| `.service` | `AzureDevOpsService` | The service this project belongs to - zero-cost. |
 | `.org` | `Organization` | Organisation this project belongs to - zero-cost. |
 | `.repos` | `ProjectRepos` | The Repos section - repositories, pull requests, branches, tags. |
 | `.boards` | `ProjectBoards` | The Boards section - work items, iterations, areas, teams. |
@@ -691,6 +693,7 @@ An Azure DevOps project resource.
 
 | Method | Description |
 |---|---|
+| `.update_info(info: ProjectInfo) -> None` | Replace the cached project info with fresher data. |
 | `.refresh() -> None` | Discard cached project info and stale child-scope cache entries. |
 | `.iter_teams() -> Iterator[Team]` | Iterate over all teams in this project. |
 | `.list_teams() -> list[Team]` | Return all teams in this project as a list. |
@@ -768,7 +771,9 @@ The Pipelines section of a project.
 | `.iter_pipeline_definitions(*, name_filter: str \| None = None) -> Iterator[PipelineDefinitionInfo]` | Iterate over pipeline definitions (Build API) in the project. |
 | `.list_pipeline_definitions(*, name_filter: str \| None = None) -> list[PipelineDefinitionInfo]` | Return pipeline definitions in the project as a list. |
 | `.iter_builds(*, definition_id: int \| None = None, status_filter: BuildStatus \| None = None, branch_name: str \| None = None, top: int \| None = None) -> Iterator[Build]` | Iterate over builds in the project. |
-| `.get_build(build_id: int) -> Build` | Return a build by numeric ID. |
+| `.get_build(build_id: int, *, lazy: bool = False) -> Build` | Return a build by numeric ID. |
+| `.iter_timeline_records(build_id: int, timeline_id: UUID \| None = None) -> Iterator[BuildRecordInfo]` | Iterate over the timeline records of a build in one request. |
+| `.list_timeline_records(build_id: int, timeline_id: UUID \| None = None) -> list[BuildRecordInfo]` | Return the timeline records of a build as a list (one request). |
 | `.start_build(pipeline_id: int, *, source_branch: str \| None = None, source_version: str \| None = None, parameters: dict[str, str] \| None = None) -> Build` | Queue a new build run for a pipeline. |
 | `.get_build_with_expand(build_id: int, expand: BuildExpand) -> Build` | Return a build with a specific expand mode. |
 | `.get_latest_build(pipeline_id: int, *, branch_name: str \| None = None) -> Build \| None` | Return the most recent build for a pipeline, or `None`. |
@@ -958,6 +963,7 @@ An Azure DevOps Git repository resource.
 
 | Method | Description |
 |---|---|
+| `.update_info(info: RepositoryInfo) -> None` | Replace the cached repository info with fresher data. |
 | `.refresh() -> None` | Discard cached repository info. |
 | `.get_pull_request(pull_request_id: int) -> PullRequest` | Return a wrapper for a specific pull request. |
 | `.iter_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None) -> Iterator[PullRequest]` | Iterate over pull requests in this repository. |
@@ -1179,6 +1185,7 @@ One test result inside a `TestRun`.
 
 | Method | Description |
 |---|---|
+| `.refresh() -> None` | Re-read the result from the API. |
 | `.update(update: TestResultUpdate) -> None` | Change the outcome, comment or linked bugs and re-read the result. |
 | `.link_bugs(work_item_ids: list[int]) -> None` | Link work items (bugs) to the result; they show in its Work items tab. |
 | `.add_attachment(file_name: str, content: bytes, *, attachment_type: TestAttachmentType = 'GeneralAttachment', comment: str \| None = None) -> int` | Attach a file to this result (Attachments sub-tab of the detail pane). |
@@ -1415,7 +1422,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Raw functions
 
-410 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
+413 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
 
 ### `_core/_core`
 
@@ -1480,6 +1487,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `delete_classification_node(project_api_call: ApiCall, path: str \| None, *, node_type: ClassificationNodeUrlType, reclassify_id: int \| None = None) -> None` | Delete a classification node (iteration or area). |
 | `delete_team_iteration(team_api_call: ApiCall, iteration_id: UUID) -> None` | Remove an iteration from a team's sprint backlog. |
 | `delete_work_item(work_item_api_call: ApiCall, *, destroy: bool = False) -> None` | Delete a work item (soft by default, permanently with `destroy`). |
+| `delete_work_item_attachment(project_api_call: ApiCall, attachment_id: str) -> DestroyedAttachment` | Permanently delete an attachment (the blob, not just a work item link). |
 | `delete_work_item_comment(work_item_api_call: ApiCall, comment_id: int) -> None` | Delete a comment from a work item. |
 | `get_classification_node(project_api_call: ApiCall, path: str \| None = None, *, node_type: ClassificationNodeUrlType, depth: int = 1) -> ClassificationNode` | Return the classification node tree for a project. |
 | `get_query_folder(project_api_call: ApiCall, folder_id: str, *, depth: int = 1, expand: WorkItemQueryExpand = 'all') -> WorkItemQuery` | Return the children of a specific WIT query folder by GUID. |
@@ -1659,6 +1667,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `get_agent_pool(org_api_call: ApiCall, pool_id: int) -> AgentPoolInfo` | Return a single agent pool by ID. |
 | `get_agent_pool_api_call(org_api_call: ApiCall, pool_id: int) -> ApiCall` | Build an agent-pool-scoped API call. |
 | `get_agent_queue(project_api_call: ApiCall, queue_id: int) -> AgentQueueInfo` | Return a single agent queue by ID. |
+| `has_agent_pool_permissions(org_api_call: ApiCall, pool_id: int, permissions: int) -> bool` | Check whether the calling identity holds permissions on an agent pool. |
 | `iter_agent_pools(org_api_call: ApiCall) -> Iterator[AgentPoolInfo]` | Iterate over all agent pools in the organisation. |
 | `iter_agent_queues(project_api_call: ApiCall) -> Iterator[AgentQueueInfo]` | Iterate over all agent queues in a project. |
 | `iter_agents(pool_api_call: ApiCall) -> Iterator[AgentInfo]` | Iterate over all agents in a pool. |
@@ -1694,8 +1703,8 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 |---|---|
 | `get_build_container_id(project_api_call: ApiCall, build_id: int) -> int \| None` | Find the id of a build's file container. |
 | `get_container_api_call(organization_api_call: ApiCall, container_id: int) -> ApiCall` | Get the call for one build file container. |
-| `get_container_item_bytes(container_api_call: ApiCall, item_path: str) -> bytes` | Read one file from a build file container as bytes. |
-| `get_container_item_text(container_api_call: ApiCall, item_path: str) -> str` | Read one file from a build file container as text. |
+| `get_container_item_bytes(container_api_call: ApiCall, item_path: str, *, decompress: bool = True) -> bytes` | Read one file from a build file container as bytes. |
+| `get_container_item_text(container_api_call: ApiCall, item_path: str, *, decompress: bool = True) -> str` | Read one file from a build file container as text. |
 | `iter_build_attachments(project_api_call: ApiCall, build_id: int, attachment_type: str) -> Iterator[BuildAttachmentInfo]` | Iterate over a build's timeline attachments of one type. |
 | `iter_build_summaries(project_api_call: ApiCall, build_id: int) -> Iterator[BuildAttachmentInfo]` | Iterate over every summary of a build, whoever wrote it. |
 | `iter_container_items(container_api_call: ApiCall, item_path: str = '') -> Iterator[ContainerItem]` | List the items below `item_path` in a build file container. |
@@ -1758,6 +1767,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `list_environment_checks(project_api_call: ApiCall, environment_id: int) -> list[EnvironmentCheckInfo]` | Return all check configurations for a pipeline environment as a list. |
 | `list_environment_deployments(env_api_call: ApiCall, *, top: int \| None = None) -> list[EnvironmentDeploymentRecord]` | Return all deployment records for a pipeline environment as a list. |
 | `list_environments(project_api_call: ApiCall) -> list[EnvironmentInfo]` | Return all pipeline environments in a project as a list. |
+| `patch_check_suite(project_api_call: ApiCall, check_suite_id: str, request: CheckSuiteUpdateRequest) -> CheckSuiteInfo` | Rerun, bypass or defer one check run of a check suite. |
 | `post_environment(project_api_call: ApiCall, request: EnvironmentRequest) -> EnvironmentInfo` | Create a pipeline environment. |
 
 ### `pipelines/pipeline`
@@ -1996,7 +2006,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Models
 
-301 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
+305 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
 
 ### `_core/_core`
 
@@ -2113,6 +2123,10 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 **`ClassificationNodeRequest`** - Request body for creating a classification node.
 
 `name: str`, `attributes: ClassificationNodeAttributes | None = None`
+
+**`DestroyedAttachment`** - Result of permanently deleting a work item attachment.
+
+`attachment: WorkItemAttachmentRef | None = None`, `affected_work_items: list[WorkItemRef] = <factory>`
 
 **`EmailRecipients`** - Recipient list of a work item mail (`to` / `cc` / `reply_to`).
 
@@ -2606,9 +2620,21 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 `approvers: list[_EnvironmentIdentityRef] = <factory>`, `instructions: str = ''`, `requester_cannot_be_approver: bool = False`, `required_approver_count: int = 1`, `allow_approvers_to_approve_their_own_runs: bool = False`
 
+**`CheckRunInfo`** - One check run of a check suite.
+
+`id: str`, `status: str | None = None`, `result_message: str | None = None`
+
+**`CheckSuiteInfo`** - The evaluation of the checks on one resource (a check suite).
+
+`id: str`, `status: str | None = None`, `message: str | None = None`, `check_runs: list[CheckRunInfo] = <factory>`
+
+**`CheckSuiteUpdateRequest`** - Body of `patch_check_suite`.
+
+`action: CheckSuiteAction`, `check_id: str`
+
 **`EnvironmentCheckInfo`** - A single check configuration on a pipeline environment.
 
-`id: int`, `type: _CheckTypeRef`, `settings: ApprovalCheckSettings | None = None`, `timeout: int | None = None`, `created_by: _EnvironmentIdentityRef | None = None`, `created_on: datetime | None = None`
+`id: int`, `type: _CheckTypeRef`, `settings: ApprovalCheckSettings | None = None`, `settings_raw: dict[str, Any] | None = None`, `timeout: int | None = None`, `created_by: _EnvironmentIdentityRef | None = None`, `created_on: datetime | None = None`
 
 **`EnvironmentDeploymentRecord`** - A single deployment record for a pipeline environment.
 
@@ -3272,7 +3298,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Enums
 
-79 enums.  The value after `=` is what ADO sends and expects.
+80 enums.  The value after `=` is what ADO sends and expects.
 
 | Enum | Members |
 |---|---|
@@ -3282,13 +3308,14 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `BuildIssueType` | `ERROR` = `error`, `WARNING` = `warning` |
 | `BuildLogType` | `CONTAINER` = `Container` |
 | `BuildPriority` | `ABOVE_NORMAL` = `aboveNormal`, `BELOW_NORMAL` = `belowNormal`, `HIGH` = `high`, `LOW` = `low`, `NORMAL` = `normal` |
-| `BuildReason` | `BATCHED_CI` = `batchedCI`, `BUILD_COMPLETION` = `buildCompletion`, `CHECK_IN_SHARDING` = `checkInSharding`, `EXTERNAL_EVENT` = `externalEvent`, `INDIVIDUAL_CI` = `individualCI`, `MANUAL` = `manual`, `NONE` = `none`, `PULL_REQUEST` = `pullRequest`, `RESOURCE_TRIGGER` = `resourceTrigger`, `SCHEDULE` = `schedule`, `SCHEDULE_FORCED` = `scheduleForced`, `TRIGGERED` = `triggered`, `USER_CREATED` = `userCreated`, `VALIDATE_SHELVESET` = `validateShelveset` |
+| `BuildReason` | `ALL` = `all`, `BATCHED_CI` = `batchedCI`, `BUILD_COMPLETION` = `buildCompletion`, `CHECK_IN_SHELVESET` = `checkInShelveset`, `EXTERNAL_EVENT` = `externalEvent`, `INDIVIDUAL_CI` = `individualCI`, `MANUAL` = `manual`, `NONE` = `none`, `PULL_REQUEST` = `pullRequest`, `RESOURCE_TRIGGER` = `resourceTrigger`, `SCHEDULE` = `schedule`, `SCHEDULE_FORCED` = `scheduleForced`, `TRIGGERED` = `triggered`, `USER_CREATED` = `userCreated`, `VALIDATE_SHELVESET` = `validateShelveset` |
 | `BuildRecordResult` | `ABANDONED` = `abandoned`, `CANCELED` = `canceled`, `FAILED` = `failed`, `SKIPPED` = `skipped`, `SUCCEEDED` = `succeeded`, `SUCCEEDED_WITH_ISSUES` = `succeededWithIssues` |
 | `BuildRecordState` | `COMPLETED` = `completed`, `IN_PROGRESS` = `inProgress`, `PENDING` = `pending` |
 | `BuildRecordType` | `CHECKPOINT` = `Checkpoint`, `CHECKPOINT_APPROVAL` = `Checkpoint.Approval`, `CHECKPOINT_AUTHORIZATION` = `Checkpoint.Authorization`, `CHECKPOINT_EXTENDS_CHECK` = `Checkpoint.ExtendsCheck`, `CHECKPOINT_TASK_CHECK` = `Checkpoint.TaskCheck`, `PHASE` = `Phase`, `STAGE` = `Stage`, `JOB` = `Job`, `TASK` = `Task`, `OTHER` = `Other` |
 | `BuildResult` | `CANCELED` = `canceled`, `FAILED` = `failed`, `NONE` = `none`, `PARTIALLY_SUCCEEDED` = `partiallySucceeded`, `SUCCEEDED` = `succeeded` |
 | `BuildStageState` | `RETRY` = `retry`, `CANCEL` = `cancel` |
 | `BuildStatus` | `ALL` = `all`, `CANCELLING` = `cancelling`, `COMPLETED` = `completed`, `IN_PROGRESS` = `inProgress`, `NONE` = `none`, `NOT_STARTED` = `notStarted`, `POSTPONED` = `postponed` |
+| `CheckSuiteAction` | `RERUN` = `0`, `BYPASS` = `1`, `DEFER` = `2` |
 | `ClassificationNodeType` | `ITERATION` = `iteration`, `AREA` = `area` |
 | `ClassificationNodeUrlType` | `ITERATIONS` = `iterations`, `AREAS` = `areas` |
 | `GitAsyncOperationStatus` | `ABANDONED` = `abandoned`, `COMPLETED` = `completed`, `FAILED` = `failed`, `IN_PROGRESS` = `inProgress`, `NOT_SET` = `notSet`, `QUEUED` = `queued` |
@@ -3338,7 +3365,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `StatusGenre` | `BUILD` = `build`, `CHECKS` = `checks`, `MERGE` = `merge`, `TEST` = `test` |
 | `TestAttachmentType` | `GENERAL` = `GeneralAttachment`, `CONSOLE_LOG` = `ConsoleLog` |
 | `TestOutcome` | `PASSED` = `Passed`, `FAILED` = `Failed`, `NOT_EXECUTED` = `NotExecuted`, `INCONCLUSIVE` = `Inconclusive`, `BLOCKED` = `Blocked`, `TIMEOUT` = `Timeout`, `ERROR` = `Error`, `ABORTED` = `Aborted`, `NOT_APPLICABLE` = `NotApplicable`, `WARNING` = `Warning`, `PAUSED` = `Paused` |
-| `TestRunState` | `NOT_STARTED` = `NotStarted`, `IN_PROGRESS` = `InProgress`, `COMPLETED` = `Completed`, `ABORTED` = `Aborted`, `OTHER` = `Other` |
+| `TestRunState` | `NOT_STARTED` = `NotStarted`, `IN_PROGRESS` = `InProgress`, `COMPLETED` = `Completed`, `ABORTED` = `Aborted`, `DELETED` = `255`, `OTHER` = `Other` |
 | `TestSuiteType` | `STATIC` = `staticTestSuite`, `DYNAMIC` = `dynamicTestSuite`, `REQUIREMENT` = `requirementTestSuite` |
 | `TextFormat` | `HTML` = `html`, `MARKDOWN` = `markdown` |
 | `Unset` | `UNSET` = `unset` |
