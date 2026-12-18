@@ -30,20 +30,20 @@ flowchart LR
 import pyado
 
 # Test plans (project level)
-for plan in pyado.iter_test_plans(project_api):
-    for suite in pyado.iter_test_suites(project_api, plan.id):
-        for case in pyado.iter_test_cases(project_api, plan.id, suite.id):
+for plan in pyado.raw.iter_test_plans(project_api):
+    for suite in pyado.raw.iter_test_suites(project_api, plan.id):
+        for case in pyado.raw.iter_test_cases(project_api, plan.id, suite.id):
             print(plan.name, suite.name, case.work_item.id)
 
 # All test runs of a project, not only those of one build
-runs = pyado.list_project_test_runs(project_api, top=20)
+runs = pyado.raw.list_project_test_runs(project_api, top=20)
 
 # Classic releases live on vsrm.dev.azure.com; the project ApiCall is
 # re-targeted automatically (see ApiCall.with_host).
-for release in pyado.iter_releases(project_api, definition_id=3):
+for release in pyado.raw.iter_releases(project_api, definition_id=3):
     print(release.id, release.name, release.status)
-new = pyado.post_release(project_api, pyado.ReleaseStartRequest(definition_id=3))
-pyado.patch_release_environment(
+new = pyado.raw.post_release(project_api, pyado.ReleaseStartRequest(definition_id=3))
+pyado.raw.patch_release_environment(
     project_api,
     new.id,
     env_id,
@@ -51,9 +51,9 @@ pyado.patch_release_environment(
 )
 
 # Audit log and streams are organisation level on auditservice.dev.azure.com.
-for entry in pyado.iter_audit_log(org_api, batch_size=100):
+for entry in pyado.raw.iter_audit_log(org_api, batch_size=100):
     print(entry.timestamp, entry.action_id, entry.details)
-pyado.list_audit_streams(org_api)
+pyado.raw.list_audit_streams(org_api)
 ```
 :::
 
@@ -91,17 +91,17 @@ for release in proj.pipelines.iter_releases(
     query_order=pyado.ReleaseQueryOrder.ASCENDING,
 ):
     ...
-plan = pyado.post_test_plan(api, pyado.TestPlanCreateRequest(name="Plan"))
-suite = pyado.post_test_suite(
+plan = pyado.raw.post_test_plan(api, pyado.TestPlanCreateRequest(name="Plan"))
+suite = pyado.raw.post_test_suite(
     api,
     plan.id,
     pyado.TestSuiteCreateRequest(name="Suite", parent_suite=plan.root_suite),
 )
-pyado.post_test_cases(
+pyado.raw.post_test_cases(
     api, plan.id, suite.id, [pyado.TestCaseAddRequest.for_work_item(42)]
 )
-pyado.delete_test_plan(api, plan.id)
-pyado.delete_test_case(api, 42)  # work item API refuses test work items
+pyado.raw.delete_test_plan(api, plan.id)
+pyado.raw.delete_test_case(api, 42)  # work item API refuses test work items
 ```
 
 :::{important}

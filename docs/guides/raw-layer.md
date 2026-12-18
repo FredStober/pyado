@@ -8,7 +8,8 @@ section for its domain.
 ## The ApiCall object
 
 :::{note}
-All functions in this section and below live in `pyado.raw`. Import with
+All functions in this section and below live in `pyado.raw` and are **not**
+re-exported from `pyado`. Import with
 `from pyado.raw import ApiCall, ...` or `import pyado.raw`.
 :::
 

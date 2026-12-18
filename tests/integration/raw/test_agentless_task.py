@@ -22,14 +22,8 @@ import uuid
 import pytest
 import requests
 
-from pyado import (
-    JobEventName,
-    JobEventResult,
-    TimelineSession,
-    TimelineTarget,
-    raw,
-)
-from pyado.raw import BuildRecordType
+from pyado import JobEventResult, TimelineSession, TimelineTarget, raw
+from pyado.raw import BuildRecordType, JobEventName
 from tests.integration.raw._support import (
     _ONPREMISE_PIPELINE_NAME,
     _PRINT_STEP_NAME,

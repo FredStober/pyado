@@ -15,7 +15,7 @@ build = proj.pipelines.start_build(proj.pipelines.get_pipeline("deploy-prod"))
 ```
 
 pyado offers two layers. The **object layer** (`pyado.oop`, re-exported from
-`pyado`) models every resource as a Python object and is the recommended entry
+`pyado` with the raw models and enums it needs) models every resource as a Python object and is the recommended entry
 point. The **raw layer** (`pyado.raw`) is one typed function per endpoint, for
 anything the objects do not wrap.
 

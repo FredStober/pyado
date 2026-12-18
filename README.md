@@ -41,7 +41,8 @@ any HTTP request is ever issued. Pagination is transparent: list endpoints retur
 plain Python generators that fetch the next page automatically when the iterator
 advances.
 
-The **OOP layer** (`pyado.oop`, also re-exported at the top-level `pyado`)
+The **OOP layer** (`pyado.oop`, also re-exported at the top-level `pyado`, together with the raw
+models and enums its signatures use; raw functions are only in `pyado.raw`)
 builds on top of the raw layer and exposes every ADO resource as a Python object.
 `AzureDevOpsService` is the single entry point; from there you navigate a strict
 ownership hierarchy down to repositories, pull requests, work items, builds,

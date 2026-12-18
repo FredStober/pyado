@@ -215,13 +215,14 @@ Raw `dict` is never returned from any public function.
 
 ## Package architecture
 
-pyado has two layers.  Public raw symbols and every OOP class are re-exported
-through the top-level `pyado` namespace.  The OOP layer is a preview API that is
-also importable from `pyado.oop`.
+pyado has two layers.  Every OOP class is re-exported through the top-level
+`pyado` namespace, together with the raw models and enums that OOP signatures
+need.  Raw *functions* are never re-exported there: use `pyado.raw`.  The OOP
+layer is a preview API that is also importable from `pyado.oop`.
 
 ```
 src/pyado/
-├── __init__.py         ← re-exports from raw/ and oop/
+├── __init__.py         ← re-exports oop/ and the raw types it needs
 ├── raw/                ← one function per ADO REST endpoint
 │   ├── _core.py        ← ApiCall, shared primitive types, HTTP machinery
 │   ├── boards/         ← work items, boards, teams, test plans

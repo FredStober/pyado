@@ -16,11 +16,11 @@ from pyado import (
     AzureDevOpsAuthError,
     AzureDevOpsBadRequestError,
     AzureDevOpsError,
-    JobEventName,
     JobEventResult,
     PipelineApprovalStatus,
     raw,
 )
+from pyado.raw import JobEventName
 from tests.integration.raw._support import (
     _ONPREMISE_PIPELINE_NAME,
     _PRINT_STEP_NAME,

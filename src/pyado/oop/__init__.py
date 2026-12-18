@@ -1,6 +1,8 @@
 """OOP wrappers for Azure DevOps resources.
 
-All classes are re-exported from the top-level ``pyado`` package::
+All classes are re-exported from the top-level ``pyado`` package (together with
+the raw models and enums their signatures use; raw functions stay in
+``pyado.raw``)::
 
     import pyado
     svc = pyado.AzureDevOpsService(org="myorg", pat="...")

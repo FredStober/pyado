@@ -26,8 +26,8 @@ so it cannot drift.  The prose sections (errors, gotchas) are hand-written.
    bodies are Pydantic models too.  The OOP classes are built on it.
 
 Every OOP class is importable from `pyado.oop` **and** from `pyado`.  `pyado`
-re-exports the raw models and part of the raw functions; use `pyado.raw` for the
-complete set.
+also re-exports the raw models and enums that OOP signatures use, but **no raw
+function**: call those as `pyado.raw.<name>`.
 
 ```python
 from pyado.oop import AzureDevOpsService
@@ -81,7 +81,7 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.18.0 by `scripts/gen_agent_md.py`: 68 OOP names, 888 raw names, 625 names at the top level.
+Generated from pyado 0.18.0 by `scripts/gen_agent_md.py`: 68 OOP names, 888 raw names, 377 names at the top level.
 
 ---
 

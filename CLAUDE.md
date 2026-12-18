@@ -36,18 +36,18 @@ uv run --group docs sphinx-build docs docs/_build/html
 
 ## Architecture
 
-pyado wraps the Azure DevOps REST API with two complementary layers, both re-exported from `pyado` (classes and many functions) so callers only need `import pyado`:
+pyado wraps the Azure DevOps REST API with two complementary layers.  **Export rule:** `pyado` re-exports the `oop/` layer plus only the `raw` models, enums and aliases that appear in OOP signatures (so OOP callers need just `import pyado`).  **No raw function is re-exported from `pyado`**; every raw function is used as `pyado.raw.<name>`:
 
 ### `raw/` — one function per ADO endpoint
 
 - Each function accepts an `ApiCall` (credential + URL) as its first argument and returns a Pydantic model — never a raw dict.
 - Functions accept **fully-built Pydantic request models** and return Pydantic response models. No dict construction, no dict returns.
 - `raw/_core.py` defines `ApiCall`, shared primitives, and the HTTP machinery (session caching, retry, error extraction, content-type negotiation).
-- Public symbols are re-exported through `raw/__init__.py` and `pyado/__init__.py` (see `next.md` section 4 for the open question on which functions are re-exported).
+- Every public raw symbol, functions included, is exported from `raw/__init__.py` (`pyado.raw`).  `pyado/__init__.py` re-exports only the raw types the OOP layer needs (see the export rule above); do not add raw functions to it.
 
 ### `oop/` — resource objects (preview layer)
 
-- Every public class is re-exported from `pyado` (`pyado.AzureDevOpsService`) and from `pyado.oop`.
+- Every public class is re-exported from `pyado` (`pyado.AzureDevOpsService`) and from `pyado.oop`.  A raw model or enum that a public OOP signature mentions (parameter, return, attribute, or a field of one of those models) is re-exported from `pyado` as well.
 - Public classes: `AzureDevOpsService`, `Organization`, `Project`, `Repository`, `PullRequest`, `WorkItem`, `Build`, `Pipeline`, `VariableGroup`, `Team`, `Iteration`, `Area`, `Commit`.
 - Hierarchy: `AzureDevOpsService → Organization → Project`, whose section objects `Project.repos` (`ProjectRepos`), `Project.boards` (`ProjectBoards`), `Project.pipelines` (`ProjectPipelines`) and `Project.settings` (`ProjectSettings`) hand out `Repository`, `WorkItem`, `Build`, `Pipeline`, `VariableGroup`, `Team`, etc. Pull requests live under `Repository`.
 - Private helpers (`oop/pipelines/_build.py`, `oop/repos/_git.py`, `oop/repos/_pull_request.py`, `oop/pipelines/_variable_group.py`, `oop/boards/_work_item.py`) take primitive arguments, construct Pydantic request models, and call `raw/` functions to interact with the API. All API interaction flows through `raw/`.
@@ -105,7 +105,7 @@ verifies that every public OOP class is referenced in at least one integration t
 Public `raw/` functions start with one of these prefixes:
 
 - `get_` / `post_` / `put_` / `patch_` / `delete_` — one HTTP call, named after the verb.
-- `list_` — returns a `list`; `iter_` — lazily yields items. Provide both for a collection.
+- `list_` — returns a `list`; `iter_` — lazily yields items. Provide both for a collection (a paged or multi-call listing).  A single-call function that happens to return a list (`get_boards`, `get_wiki_pages`) keeps `get_`: the prefix names the HTTP call, not the return type.
 - `make_` — pure builder that creates a value or request object (no HTTP call), e.g. `make_ref_update`, `make_git_repo_token`.
 - `parse_` — pure inverse of a `make_` builder.
 
@@ -113,7 +113,7 @@ Module-internal helpers are `_`-prefixed.
 
 ## Re-exports in `__init__.py`
 
-Public symbols in `pyado/__init__.py`, `pyado/raw/__init__.py`, and `pyado/oop/__init__.py` are re-exported via `__all__`.  Use plain `from x import Y` — **never** `from x import Y as Y`.  mypy's `--no-implicit-reexport` (enabled by strict mode) treats any name listed in `__all__` as a public re-export, so the `as Y` alias is redundant.
+Public symbols in `pyado/__init__.py`, `pyado/raw/__init__.py`, and `pyado/oop/__init__.py` are re-exported via `__all__` (what belongs in `pyado/__init__.py` is set by the export rule in *Architecture*).  Use plain `from x import Y` — **never** `from x import Y as Y`.  mypy's `--no-implicit-reexport` (enabled by strict mode) treats any name listed in `__all__` as a public re-export, so the `as Y` alias is redundant.
 
 ## Key design constraints
 
