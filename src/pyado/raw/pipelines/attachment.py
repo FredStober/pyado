@@ -277,17 +277,24 @@ def iter_container_items(
     yield from _ContainerItemResults.model_validate(response).value
 
 
-def get_container_item_text(container_api_call: ApiCall, item_path: str) -> str:
+def get_container_item_text(
+    container_api_call: ApiCall,
+    item_path: str,
+    *,
+    decompress: bool = True,
+) -> str:
     """Read one file from a build file container as text.
 
     A file you uploaded with :func:`put_container_file` comes back unchanged
     (verified byte for byte, including multibyte text).  Files that a build
     *task* uploaded may be gzip-compressed (the leading bytes ``1f 8b``); this
-    function decompresses those, so the text is readable either way.
+    function decompresses those, so the text is readable either way.  Pass
+    ``decompress=False`` to read a file that is itself a ``.gz`` archive.
 
     Args:
         container_api_call: Container call (from :func:`get_container_api_call`).
         item_path: Path of the file inside the container.
+        decompress: Decompress a body that starts with the gzip magic.
 
     Returns:
         The decoded (UTF-8) file content.
@@ -296,21 +303,28 @@ def get_container_item_text(container_api_call: ApiCall, item_path: str) -> str:
         parameters={"itemPath": item_path, "$format": "OctetStream"},
         version=_CONTAINER_VERSION,
     )
-    if raw[:2] == _GZIP_MAGIC:
+    if decompress and raw[:2] == _GZIP_MAGIC:
         raw = gzip.decompress(raw)
     return raw.decode("utf-8")
 
 
-def get_container_item_bytes(container_api_call: ApiCall, item_path: str) -> bytes:
+def get_container_item_bytes(
+    container_api_call: ApiCall,
+    item_path: str,
+    *,
+    decompress: bool = True,
+) -> bytes:
     """Read one file from a build file container as bytes.
 
     Use this for anything that is not UTF-8 text (images, archives, logs with
     unknown encoding).  Like :func:`get_container_item_text` it decompresses a
-    body that starts with the gzip magic.
+    body that starts with the gzip magic; pass ``decompress=False`` to get the
+    stored bytes of a file that is itself a ``.gz`` / ``.tgz`` archive.
 
     Args:
         container_api_call: Container call (from :func:`get_container_api_call`).
         item_path: Path of the file inside the container.
+        decompress: Decompress a body that starts with the gzip magic.
 
     Returns:
         The file content.
@@ -319,7 +333,7 @@ def get_container_item_bytes(container_api_call: ApiCall, item_path: str) -> byt
         parameters={"itemPath": item_path, "$format": "OctetStream"},
         version=_CONTAINER_VERSION,
     )
-    return gzip.decompress(raw) if raw[:2] == _GZIP_MAGIC else raw
+    return gzip.decompress(raw) if decompress and raw[:2] == _GZIP_MAGIC else raw
 
 
 def iter_build_attachments(

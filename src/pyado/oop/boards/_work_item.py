@@ -30,7 +30,6 @@ from pyado.raw import (
     get_work_item,
     get_work_item_api_call,
     patch_work_item,
-    post_wiql,
     post_work_item,
     post_work_item_attachment_upload,
     post_work_items_batch,
@@ -489,35 +488,6 @@ def iter_work_item_details(
         else:
             request = WorkItemBatchRequest(ids=batch, expand=WorkItemExpand.RELATIONS)
         yield from post_work_items_batch(project_api_call, request)
-
-
-def query_work_items(
-    project_api_call: ApiCall,
-    query: str,
-    work_item_field_list: list[WorkItemField] | None = None,
-) -> Iterator[WorkItemInfo]:
-    """Execute a WIQL query and yield full work item details.
-
-    Combines post_wiql with iter_work_item_details: runs the query, then
-    fetches complete work item data in batches of 200.
-
-    Args:
-        project_api_call: Project-level ADO API call.
-        query: WIQL query string.
-        work_item_field_list: Optional list of field reference names to
-            return.  When omitted, all fields plus relations are fetched.
-
-    Yields:
-        WorkItemInfo objects for each work item matched by the query.
-    """
-    refs = post_wiql(project_api_call, query)
-    if not refs:
-        return
-    yield from iter_work_item_details(
-        project_api_call,
-        [ref.id for ref in refs],
-        work_item_field_list,
-    )
 
 
 def create_work_item(

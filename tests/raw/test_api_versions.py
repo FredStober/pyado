@@ -24,6 +24,10 @@ _NEWER_THAN_7_1 = re.compile(r"^(7\.[2-9]|[89]\.|\d{2,}\.)")
 _PREVIEW_7_2_ALLOWED = {
     "raw/pipelines/build.py": {"7.2-preview.1"},  # stage timeline
     "raw/test/test_results.py": {"7.2-preview.1"},  # code coverage write
+    "raw/pipelines/agent.py": {"7.2-preview.1"},  # pool permissions (measured)
+    "raw/boards/work_item.py": {"7.2-preview.4"},  # attachment delete
+    # check suite update: from the REST reference only, never called live
+    "raw/pipelines/environment.py": {"7.2-preview.1"},
 }
 
 

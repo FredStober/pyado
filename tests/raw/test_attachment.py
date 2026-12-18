@@ -324,6 +324,21 @@ class TestContainerBytes:
             assert get_container_item_bytes(container, "f/a.gz") == b"plain"
 
     @staticmethod
+    def test_gzip_is_kept_without_decompress(api_call: ApiCall) -> None:
+        """``decompress=False`` returns and decodes a stored archive as is."""
+        container = get_container_api_call(api_call, 77)
+        response = _make_mock_response()
+        packed = gzip.compress(b"plain")
+        response.content = packed
+        with patch.object(requests.Session, "request", return_value=response):
+            assert (
+                get_container_item_bytes(container, "f/a.gz", decompress=False)
+                == packed
+            )
+            with pytest.raises(UnicodeDecodeError):
+                get_container_item_text(container, "f/a.gz", decompress=False)
+
+    @staticmethod
     def test_the_path_is_not_double_encoded(api_call: ApiCall) -> None:
         """A path with a space reaches requests unquoted (it encodes once)."""
         container = get_container_api_call(api_call, 77)

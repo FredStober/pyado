@@ -69,7 +69,7 @@ class TestRun:
     @property
     def is_deleted(self) -> bool:
         """Whether the run was deleted (the list still shows it, state ``"255"``)."""
-        return self._info.state == TestRunState.OTHER
+        return self._info.state == TestRunState.DELETED
 
     @property
     def build(self) -> "Build":
@@ -146,7 +146,7 @@ class TestRun:
         The build's run list keeps returning it, marked as deleted.
         """
         raw.delete_test_run(self.api_call, self.id)
-        self._info = self._info.model_copy(update={"state": TestRunState.OTHER})
+        self._info = self._info.model_copy(update={"state": TestRunState.DELETED})
 
     def add_attachment(
         self,
@@ -251,6 +251,10 @@ class TestResult:
     def name(self) -> str | None:
         """The test name shown in the Tests tab."""
         return self._info.test_case_title or self._info.automated_test_name
+
+    def refresh(self) -> None:
+        """Re-read the result from the API."""
+        self._info = raw.get_test_result(self._run.api_call, self._run.id, self.id)
 
     def update(self, update: TestResultUpdate) -> None:
         """Change the outcome, comment or linked bugs and re-read the result.
@@ -360,6 +364,26 @@ class CodeCoverage:
     def build(self) -> "Build":
         """The build this coverage belongs to - zero-cost."""
         return self._build
+
+    def refresh(self) -> None:
+        """Re-read this entry (and the summary status) from the API.
+
+        Raises:
+            KeyError: If the entry no longer exists.
+        """
+        summary = raw.get_code_coverage(self._build.project.api_call, self._build.id)
+        for data in summary.coverage_data:
+            if (data.build_flavor, data.build_platform) == (
+                self.flavor,
+                self.platform,
+            ):
+                self._data = data
+                self._status = summary.status
+                return
+        msg = (
+            f"No coverage entry for flavor {self.flavor!r}, platform {self.platform!r}"
+        )
+        raise KeyError(msg)
 
     @property
     def flavor(self) -> str:

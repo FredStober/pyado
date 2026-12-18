@@ -160,9 +160,14 @@ class TestUnknownRunState:
     """A deleted run is listed with the state ``"255"``."""
 
     @staticmethod
+    def test_255_reads_as_deleted() -> None:
+        """The measured state of a deleted run has its own member."""
+        assert RunState("255") is RunState.DELETED
+
+    @staticmethod
     def test_unknown_state_reads_as_other() -> None:
         """An unknown state must not fail the whole listing."""
-        assert RunState("255") is RunState.OTHER
+        assert RunState("surprise") is RunState.OTHER
 
 
 class TestRunState:

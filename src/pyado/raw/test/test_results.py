@@ -82,20 +82,22 @@ class TestRunState(StrEnum):
     IN_PROGRESS = "InProgress"
     COMPLETED = "Completed"
     ABORTED = "Aborted"
+    DELETED = "255"
+    """A *deleted* run, still listed by ``iter_build_test_runs`` (measured)."""
     OTHER = "Other"
     """Any state this enum does not know.
 
-    A *deleted* run is still listed by ``iter_build_test_runs`` with the state
-    ``"255"`` (measured), which would otherwise fail validation of the whole list.
+    An unknown state must not fail validation of a whole listing.
     """
 
     @classmethod
-    def _missing_(cls, value: object) -> "TestRunState":  # ruff: ignore[unused-class-method-argument]
+    def _missing_(cls, value: object) -> "TestRunState":
         """Map any unknown state to :attr:`OTHER`.
 
         Returns:
             :attr:`OTHER`, whatever *value* is.
         """
+        del value
         return cls.OTHER
 
 
@@ -451,7 +453,8 @@ def iter_project_test_runs(
 
     Args:
         project_api_call: Project-level ADO API call.
-        top: Maximum number of runs to return (API default applies if unset).
+        top: Maximum number of runs to return.  Without it the server returns
+            only 10 runs (measured), so pass a larger value for more.
         state: Only return runs in this state.
 
     Yields:

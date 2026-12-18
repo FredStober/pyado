@@ -4,7 +4,8 @@
 
 from collections.abc import Iterator
 from datetime import datetime
-from typing import TypeAlias
+from enum import IntEnum
+from typing import Any, TypeAlias
 
 from pydantic import Field, model_validator
 
@@ -12,6 +13,10 @@ from pyado.raw._core import AdoBaseModel, ApiCall, iter_pages
 
 __all__ = [
     "ApprovalCheckSettings",
+    "CheckRunInfo",
+    "CheckSuiteAction",
+    "CheckSuiteInfo",
+    "CheckSuiteUpdateRequest",
     "DeploymentRecordId",
     "EnvironmentCheckId",
     "EnvironmentCheckInfo",
@@ -28,6 +33,7 @@ __all__ = [
     "list_environment_checks",
     "list_environment_deployments",
     "list_environments",
+    "patch_check_suite",
     "post_environment",
 ]
 
@@ -319,9 +325,30 @@ class EnvironmentCheckInfo(AdoBaseModel):
     id: EnvironmentCheckId
     type: _CheckTypeRef
     settings: ApprovalCheckSettings | None = None
+    """Parsed settings of an ``Approval`` check; ``None`` for any other type."""
+    settings_raw: dict[str, Any] | None = None
+    """The settings object of a check that is not an ``Approval``, unparsed."""
     timeout: int | None = None
     created_by: _EnvironmentIdentityRef | None = None
     created_on: datetime | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keep_foreign_settings_raw(cls, data: object) -> object:
+        """Parse ``settings`` as approval settings only for an Approval check.
+
+        Returns:
+            *data*, with the settings of another check type moved to
+            ``settingsRaw`` instead of being read as approval settings (which
+            would yield made-up defaults).
+        """
+        if (
+            isinstance(data, dict)
+            and isinstance(data.get("settings"), dict)
+            and (data.get("type") or {}).get("name") != "Approval"
+        ):
+            return {**data, "settings": None, "settingsRaw": data["settings"]}
+        return data
 
 
 def iter_environment_checks(
@@ -357,3 +384,65 @@ def list_environment_checks(
 ) -> list[EnvironmentCheckInfo]:
     """Return all check configurations for a pipeline environment as a list."""
     return list(iter_environment_checks(project_api_call, environment_id))
+
+
+class CheckSuiteAction(IntEnum):
+    """Action of :class:`CheckSuiteUpdateRequest` (the wire value is the number)."""
+
+    RERUN = 0
+    BYPASS = 1
+    DEFER = 2
+
+
+class CheckSuiteUpdateRequest(AdoBaseModel):
+    """Body of :func:`patch_check_suite`."""
+
+    action: CheckSuiteAction
+    check_id: str
+
+
+class CheckRunInfo(AdoBaseModel):
+    """One check run of a check suite."""
+
+    id: str
+    status: str | None = None
+    result_message: str | None = None
+
+
+class CheckSuiteInfo(AdoBaseModel):
+    """The evaluation of the checks on one resource (a check suite)."""
+
+    id: str
+    status: str | None = None
+    message: str | None = None
+    check_runs: list[CheckRunInfo] = Field(default_factory=list)
+
+
+def patch_check_suite(
+    project_api_call: ApiCall,
+    check_suite_id: str,
+    request: CheckSuiteUpdateRequest,
+) -> CheckSuiteInfo:
+    """Rerun, bypass or defer one check run of a check suite.
+
+    Only ``7.2-preview.1`` documents this route.  *rerun* needs a completed
+    check whose retry interval is 0; *bypass* needs a check that was not
+    bypassed and whose suite is still running.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        check_suite_id: UUID of the check suite.
+        request: Action and the check run to apply it to.
+
+    Returns:
+        The updated check suite.
+    """
+    response = project_api_call.patch(
+        "pipelines",
+        "checks",
+        "runs",
+        check_suite_id,
+        version="7.2-preview.1",
+        json=request.model_dump(mode="json", by_alias=True),
+    )
+    return CheckSuiteInfo.model_validate(response)

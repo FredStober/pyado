@@ -181,6 +181,7 @@ class Organization:
                     lambda i=info: Project(self._service, i.name, i),
                 ),
             )
+            proj.update_info(info)
             yield proj
 
     # ------------------------------------------------------------------

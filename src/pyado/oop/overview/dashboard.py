@@ -29,16 +29,22 @@ class Dashboard:
         _info: Cached dashboard data; ``None`` after :meth:`refresh`.
     """
 
-    def __init__(self, team: "Team", info: DashboardInfo) -> None:
+    def __init__(
+        self, team: "Team", info: DashboardInfo, *, detailed: bool = True
+    ) -> None:
         """Construct a Dashboard wrapper.
 
         Args:
             team: The Team that owns this dashboard.
             info: DashboardInfo returned by the ADO dashboard endpoint.
+            detailed: ``False`` when *info* comes from a dashboard listing,
+                which carries no widgets; they are then fetched on first use
+                of :attr:`widgets`.
         """
         self._team = team
         self._id = info.id
         self._info: DashboardInfo | None = info
+        self._detailed = detailed
 
     @property
     def id(self) -> DashboardId:
@@ -52,7 +58,9 @@ class Dashboard:
 
     @property
     def widgets(self) -> list[WidgetInfo]:
-        """Widget list - populated only after a full detail fetch."""
+        """Widget list; fetches the dashboard when it came from a listing."""
+        if not self._detailed:
+            self._info = None
         return self.info.widgets
 
     @property
@@ -64,6 +72,7 @@ class Dashboard:
         """
         if self._info is None:
             self._info = raw.get_dashboard(self.api_call)
+            self._detailed = True
         return self._info
 
     @property

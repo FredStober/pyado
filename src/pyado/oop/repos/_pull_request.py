@@ -9,7 +9,6 @@ from pyado.raw import (
     ApiCall,
     CommitId,
     CommitIdRef,
-    JsonPatchAdd,
     PullRequestCompletionOptions,
     PullRequestCreateRequest,
     PullRequestMergeStatus,
@@ -27,16 +26,10 @@ from pyado.raw import (
     PullRequestThreadStatus,
     PullRequestUpdateRequest,
     PullRequestVote,
-    WorkItemArtifactUrlPrefix,
     WorkItemId,
-    WorkItemInfo,
     WorkItemRef,
-    WorkItemRelationType,
-    get_pull_request_details,
     get_pull_request_labels_details,
-    get_work_item_api_call,
     patch_pull_request,
-    patch_work_item,
     post_pull_request,
     post_pull_request_new_thread,
     post_pull_request_thread_comment,
@@ -74,59 +67,6 @@ def iter_pull_request_work_item_ids(
     """
     for ref in _iter_pr_work_item_ids(pr_api_call, top=top):
         yield ref.id
-
-
-def _project_from_api_call(api_call: ApiCall) -> str:
-    """Extract the project name or ID from a project-level API call URL.
-
-    Returns:
-        The project name or UUID string embedded in the URL.
-    """
-    parts = (api_call.url.path or "").strip("/").split("/")
-    return parts[1]
-
-
-def link_pull_request_work_item(
-    pr_api_call: ApiCall,
-    project_api_call: ApiCall,
-    work_item_id: WorkItemId,
-    *,
-    comment: str | None = None,
-) -> WorkItemInfo:
-    """Link a work item to a pull request.
-
-    Args:
-        pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
-        project_api_call: Project-level ADO API call.
-        work_item_id: Numeric ID of the work item to link.
-        comment: Optional comment to attach to the relation.
-
-    Returns:
-        Updated WorkItemInfo parsed from the API response.
-    """
-    pr = get_pull_request_details(pr_api_call)
-    project = _project_from_api_call(project_api_call)
-    artifact_url = (
-        f"{WorkItemArtifactUrlPrefix.PULL_REQUEST}/{project}"
-        f"%2F{pr.repository.id}%2F{pr.pr_id}"
-    )
-    attributes: dict[str, str] = {"name": "Pull Request"}
-    if comment is not None:
-        attributes["comment"] = comment
-    work_item_api_call = get_work_item_api_call(project_api_call, work_item_id)
-    return patch_work_item(
-        work_item_api_call,
-        [
-            JsonPatchAdd(
-                path="/relations/-",
-                value={
-                    "rel": WorkItemRelationType.ARTIFACT_LINK,
-                    "url": artifact_url,
-                    "attributes": attributes,
-                },
-            )
-        ],
-    )
 
 
 def create_pull_request_thread(

@@ -164,6 +164,17 @@ class Repository:
     # Refresh
     # ------------------------------------------------------------------
 
+    def update_info(self, info: RepositoryInfo) -> None:
+        """Replace the cached repository info with fresher data.
+
+        Listings call this when they meet a repository that is already cached,
+        so a cached object never keeps data older than the listing.
+
+        Args:
+            info: Repository data as returned from the API.
+        """
+        self._info = info
+
     def refresh(self) -> None:
         """Discard cached repository info.
 
@@ -201,7 +212,9 @@ class Repository:
 
         Args:
             status: Filter by PR lifecycle status.  When ``None`` (default),
-                all PRs are returned regardless of status.  Ignored when
+                only **active** PRs are returned (measured: the server default);
+                pass :attr:`PullRequestStatus.COMPLETED` / ``ABANDONED`` for
+                the others.  Ignored when
                 *criteria* is provided.
             criteria: Full search criteria; ``repository_id`` is always
                 overridden to this repository's ID.  Use this to apply

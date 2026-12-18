@@ -18,7 +18,6 @@ from pyado.oop.repos._pull_request import (
     create_pull_request_thread,
     get_pull_request_tags,
     iter_pull_request_work_item_ids,
-    link_pull_request_work_item,
     reply_to_pull_request_thread,
     restart_pull_request_merge,
     set_pull_request_reviewer_vote,
@@ -41,9 +40,6 @@ from pyado.raw import (
     PullRequestThreadResponse,
     PullRequestThreadStatus,
     PullRequestVote,
-    WorkItemInfo,
-    WorkItemRelationType,
-    get_pull_request_api_call,
     get_repository_api_call,
 )
 from tests.conftest import NOW_ISO, _make_mock_response
@@ -407,72 +403,6 @@ class TestRestartPrMerge:
         assert mock_req.call_args.args[0] == "PATCH"
         sent_json = mock_req.call_args.kwargs.get("json") or {}
         assert sent_json == {"mergeStatus": "queued"}
-
-
-class TestLinkPrWorkItem:
-    """Tests for link_pull_request_work_item."""
-
-    @staticmethod
-    def test_adds_pr_artifact_link_to_work_item() -> None:
-        """Fetches PR details then patches the work item with an ArtifactLink."""
-        repo_id = uuid4()
-        pr_data = {
-            "pullRequestId": 7,
-            "repository": {"id": str(repo_id)},
-            "status": "active",
-            "url": "https://dev.azure.com/org/myproject/_apis/git/pullRequests/7",
-            "title": "My PR",
-            "sourceRefName": "refs/heads/feature",
-            "targetRefName": "refs/heads/main",
-        }
-        wi_data: dict[str, Any] = {"id": 42, "fields": {"System.Title": "Task"}}
-        project_api_call = ApiCall(
-            url="https://dev.azure.com/org/myproject/",
-        )
-        pr_api_call = get_pull_request_api_call(project_api_call, repo_id, 7)
-        pr_response = _make_mock_response(pr_data)
-        wi_response = _make_mock_response(wi_data)
-        with patch.object(
-            requests.Session,
-            "request",
-            side_effect=[pr_response, wi_response],
-        ) as mock_req:
-            result = link_pull_request_work_item(pr_api_call, project_api_call, 42)
-        assert isinstance(result, WorkItemInfo)
-        patch_call = mock_req.call_args_list[1]
-        assert patch_call.args[0] == "PATCH"
-        patch_body = patch_call.kwargs.get("json") or []
-        assert patch_body[0]["value"]["rel"] == WorkItemRelationType.ARTIFACT_LINK
-        assert "myproject" in patch_body[0]["value"]["url"]
-
-    @staticmethod
-    def test_includes_comment_in_link_attributes() -> None:
-        """Optional comment is included in the artifact link attributes."""
-        repo_id = uuid4()
-        pr_data = {
-            "pullRequestId": 3,
-            "repository": {"id": str(repo_id)},
-            "status": "active",
-            "url": "https://dev.azure.com/org/myproject/_apis/git/pullRequests/3",
-            "title": "PR",
-            "sourceRefName": "refs/heads/feature",
-            "targetRefName": "refs/heads/main",
-        }
-        wi_data: dict[str, Any] = {"id": 1, "fields": {}}
-        project_api_call = ApiCall(
-            url="https://dev.azure.com/org/myproject/",
-        )
-        pr_api_call = get_pull_request_api_call(project_api_call, repo_id, 3)
-        with patch.object(
-            requests.Session,
-            "request",
-            side_effect=[_make_mock_response(pr_data), _make_mock_response(wi_data)],
-        ) as mock_req:
-            link_pull_request_work_item(
-                pr_api_call, project_api_call, 1, comment="reviewed"
-            )
-        patch_body = mock_req.call_args_list[1].kwargs.get("json") or []
-        assert patch_body[0]["value"]["attributes"]["comment"] == "reviewed"
 
 
 class TestUpdatePrWorkItemRefs:

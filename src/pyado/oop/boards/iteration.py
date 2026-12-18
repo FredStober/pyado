@@ -256,6 +256,7 @@ class Iteration:
             self._relative_path,
             node_type=ClassificationNodeUrlType.ITERATIONS,
         )
+        self.refresh()  # this node's children changed
         return Iteration(self._project, node)
 
     def add_to_team(self, team: "Team") -> None:

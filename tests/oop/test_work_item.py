@@ -21,7 +21,6 @@ from pyado.oop.boards._work_item import (
     create_work_item,
     get_work_item_tags,
     iter_work_item_details,
-    query_work_items,
     remove_work_item_link,
     remove_work_item_tag,
     sync_work_item_tags,
@@ -214,42 +213,6 @@ class TestCreateWorkItem:
             p for p in sent_json if "multilineFieldsFormat" in p.get("path", "")
         ]
         assert len(format_patches) == 1
-
-
-class TestQueryWorkItems:
-    """Tests for query_work_items."""
-
-    @staticmethod
-    def test_yields_work_item_details_for_query_results(api_call: ApiCall) -> None:
-        """Runs WIQL query then fetches and yields full work item details."""
-        wiql_response = _make_mock_response({"workItems": [{"id": 1}, {"id": 2}]})
-        batch_response = _make_mock_response(
-            {"value": [make_work_item_dict(1), make_work_item_dict(2)]}
-        )
-        with patch.object(
-            requests.Session,
-            "request",
-            side_effect=[wiql_response, batch_response],
-        ):
-            result = list(
-                query_work_items(api_call, "SELECT [System.Id] FROM WorkItems")
-            )
-        assert len(result) == 2
-        assert result[0].id == 1
-        assert result[1].id == 2
-
-    @staticmethod
-    def test_yields_nothing_when_query_returns_no_results(api_call: ApiCall) -> None:
-        """Returns immediately without making a batch call when WIQL returns empty."""
-        wiql_response = _make_mock_response({"workItems": []})
-        with patch.object(
-            requests.Session, "request", return_value=wiql_response
-        ) as mock_req:
-            result = list(
-                query_work_items(api_call, "SELECT [System.Id] FROM WorkItems")
-            )
-        assert result == []
-        assert mock_req.call_count == 1
 
 
 class TestUpdateWorkItem:

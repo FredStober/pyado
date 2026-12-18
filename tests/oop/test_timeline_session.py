@@ -308,6 +308,10 @@ class Clock:
     def __call__(self) -> float:
         return self.now
 
+    def sleep(self, seconds: float) -> None:
+        """Advance the clock instead of waiting."""
+        self.now += seconds
+
 
 @pytest.fixture
 def ado() -> FakeAdo:
@@ -320,18 +324,13 @@ def ado() -> FakeAdo:
 
 
 @pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Clock:
-    """Return a clock and make ``sleep`` advance it instead of waiting.
+def clock() -> Clock:
+    """Return a controllable clock.
 
     Returns:
-        The controllable clock.
+        The clock; pass ``clock.sleep`` as ``sleep`` to advance it.
     """
-    c = Clock()
-    monkeypatch.setattr(
-        "pyado.oop.pipelines.timeline_session.sleep",
-        lambda s: setattr(c, "now", c.now + s),
-    )
-    return c
+    return Clock()
 
 
 def _session(
@@ -351,6 +350,7 @@ def _session(
         build_id=BUILD_ID,
         system_token_expiry=expiry,
         clock=clock,
+        sleep=clock.sleep,
     )
 
 
@@ -716,6 +716,15 @@ class TestFeedAndLog:
         self, session: TimelineSession, ado: FakeAdo
     ) -> None:
         session.feed(session.find("Job"), "x")
+        assert f"/records/{JOB}/feed" in ado.feed[0][0]
+
+    def test_feed_for_a_task_under_a_task_uses_the_job(
+        self, session: TimelineSession, ado: FakeAdo
+    ) -> None:
+        job = session.find("Job")
+        first = session.create_task("L1", under=job)
+        second = session.create_task("L2", under=first)
+        session.feed(second, "x")
         assert f"/records/{JOB}/feed" in ado.feed[0][0]
 
     def test_feed_without_lines_sends_nothing(
@@ -1330,6 +1339,16 @@ class TestWarnings:
         second = session.create_task("L2", under=first)
         with pytest.warns(UserWarning, match="two levels"):
             session.create_task("L3", under=second)
+
+    def test_third_task_level_warns_inside_a_batch(
+        self, session: TimelineSession
+    ) -> None:
+        job = session.find("Job")
+        with session.batch():
+            first = session.create_task("L1", under=job)
+            second = session.create_task("L2", under=first)
+            with pytest.warns(UserWarning, match="two levels"):
+                session.create_task("L3", under=second)
 
     def test_second_task_level_does_not_warn(self, session: TimelineSession) -> None:
         job = session.find("Job")

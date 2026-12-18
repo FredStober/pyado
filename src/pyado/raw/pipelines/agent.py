@@ -4,7 +4,7 @@
 
 from collections.abc import Iterator
 from datetime import datetime
-from typing import TypeAlias
+from typing import Any, TypeAlias
 
 from pyado.raw._core import AdoBaseModel, ApiCall
 
@@ -19,6 +19,7 @@ __all__ = [
     "get_agent_pool",
     "get_agent_pool_api_call",
     "get_agent_queue",
+    "has_agent_pool_permissions",
     "iter_agent_pools",
     "iter_agent_queues",
     "iter_agents",
@@ -216,3 +217,32 @@ def get_agent_queue(
         version=_AGENT_QUEUE_API_VERSION,
     )
     return AgentQueueInfo.model_validate(result)
+
+
+def has_agent_pool_permissions(
+    org_api_call: ApiCall,
+    pool_id: AgentPoolId,
+    permissions: int,
+) -> bool:
+    """Check whether the calling identity holds permissions on an agent pool.
+
+    ``7.2-preview.1`` is the only documented home of this route (a ``7.1`` call
+    answered the same in a live check, which is not a contract).
+
+    Args:
+        org_api_call: Organisation-level ADO API call.
+        pool_id: Numeric agent pool ID.
+        permissions: ``AgentPoolPermissions`` bits, merged with a bitwise OR.
+
+    Returns:
+        ``True`` when the identity has the permissions.
+    """
+    response: Any = org_api_call.get(
+        "distributedtask",
+        "pools",
+        pool_id,
+        "permissions",
+        permissions,
+        version="7.2-preview.1",
+    )
+    return bool(response)

@@ -2050,3 +2050,20 @@ class TestProjectReposListing:
             repos = list(proj.repos.iter_repositories())
         assert [r.name for r in repos] == ["a", "a"]
         assert repos[0] is repos[1]
+
+    def test_a_second_listing_refreshes_the_cached_repository(self) -> None:
+        proj = _make_project()
+        first = _repo_info("a")
+        renamed = first.model_copy(update={"name": "b"})
+        with patch(
+            "pyado.oop.repos.project_repos.raw.iter_repository_details",
+            side_effect=lambda _call: iter([first]),
+        ):
+            (repo,) = proj.repos.iter_repositories()
+        with patch(
+            "pyado.oop.repos.project_repos.raw.iter_repository_details",
+            side_effect=lambda _call: iter([renamed]),
+        ):
+            (again,) = proj.repos.iter_repositories()
+        assert again is repo
+        assert repo.name == "b"

@@ -319,7 +319,7 @@ class Team:
             Dashboard for each dashboard belonging to this team.
         """
         for info in raw.iter_dashboards(self.api_call):
-            yield Dashboard(self, info)
+            yield Dashboard(self, info, detailed=False)
 
     def list_dashboards(self) -> list[Dashboard]:
         """Return all dashboards for this team as a list."""

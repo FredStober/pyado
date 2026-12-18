@@ -175,7 +175,7 @@ class BuildRecordType(StrEnum):
     OTHER = "Other"
 
     @classmethod
-    def _missing_(cls, value: object) -> "BuildRecordType":  # ruff: ignore[unused-class-method-argument]
+    def _missing_(cls, value: object) -> "BuildRecordType":
         """Map any unknown record type to :attr:`OTHER`.
 
         The parameter name must stay ``value`` to match ``Enum._missing_``.
@@ -183,6 +183,7 @@ class BuildRecordType(StrEnum):
         Returns:
             :attr:`OTHER`, whatever *value* is.
         """
+        del value
         return cls.OTHER
 
 
@@ -221,9 +222,10 @@ class BuildRecordState(StrEnum):
 class BuildReason(StrEnum):
     """Why a build was triggered."""
 
+    ALL = "all"
     BATCHED_CI = "batchedCI"
     BUILD_COMPLETION = "buildCompletion"
-    CHECK_IN_SHARDING = "checkInSharding"
+    CHECK_IN_SHELVESET = "checkInShelveset"
     EXTERNAL_EVENT = "externalEvent"
     INDIVIDUAL_CI = "individualCI"
     MANUAL = "manual"

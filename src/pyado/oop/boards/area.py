@@ -175,4 +175,5 @@ class Area:
             self._relative_path,
             node_type=ClassificationNodeUrlType.AREAS,
         )
+        self.refresh()  # this node's children changed
         return Area(self._project, node)

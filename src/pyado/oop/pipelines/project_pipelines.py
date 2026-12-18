@@ -180,7 +180,7 @@ class ProjectPipelines:
         Returns:
             Pipeline wrapping the requested pipeline.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         cache_key = str(self._project.api_call.url) + "/pipelines/" + str(pipeline_id)
 
         def _make() -> Pipeline:
@@ -247,7 +247,7 @@ class ProjectPipelines:
         Yields:
             Build for each matching build.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         for info in raw.iter_builds(
             self._project.api_call,
             search_criteria=BuildSearchCriteria(
@@ -273,7 +273,7 @@ class ProjectPipelines:
         Returns:
             Build wrapping the requested build.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         build_api_call = raw.get_build_api_call(self._project.api_call, build_id)
         info = None if lazy else raw.get_build_details(build_api_call)
         return Build(self._project, build_api_call, info, service)
@@ -327,7 +327,7 @@ class ProjectPipelines:
         Returns:
             Build for the newly queued build run.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         details = _build_helpers.start_build(
             self._project.api_call,
             pipeline_id,
@@ -352,7 +352,7 @@ class ProjectPipelines:
         Returns:
             Build wrapping the requested build with expanded info.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         build_api_call = raw.get_build_api_call(self._project.api_call, build_id)
         info = raw.get_build_details(build_api_call, expand=expand)
         return Build(self._project, build_api_call, info, service, expand)

@@ -2,7 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-from typing import ClassVar
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -48,7 +48,7 @@ def _branch_scope() -> PolicyScope:
     )
 
 
-def _branch_scope_dict() -> dict:  # type: ignore[type-arg]
+def _branch_scope_dict() -> dict[str, Any]:
     return {
         "repositoryId": str(_REPO_ID),
         "refName": "refs/heads/main",
@@ -60,11 +60,11 @@ def _repo_scope() -> RepoPolicyScope:
     return RepoPolicyScope(repository_id=_REPO_ID)
 
 
-def _repo_scope_dict() -> dict:  # type: ignore[type-arg]
+def _repo_scope_dict() -> dict[str, Any]:
     return {"repositoryId": str(_REPO_ID)}
 
 
-def _make_info(type_id: UUID, settings: dict) -> PolicyConfigurationInfo:  # type: ignore[type-arg]
+def _make_info(type_id: UUID, settings: dict[str, Any]) -> PolicyConfigurationInfo:
     return PolicyConfigurationInfo.model_validate(
         {
             "id": 1,
@@ -76,7 +76,9 @@ def _make_info(type_id: UUID, settings: dict) -> PolicyConfigurationInfo:  # typ
     )
 
 
-def _make_request(type_id: UUID, settings: dict) -> PolicyConfigurationRequest:  # type: ignore[type-arg]
+def _make_request(
+    type_id: UUID, settings: dict[str, Any]
+) -> PolicyConfigurationRequest:
     return PolicyConfigurationRequest(
         is_enabled=True,
         is_blocking=True,
@@ -134,7 +136,7 @@ class TestBasePolicyModelToRequestExcludesEnabledBlocking:
 
 
 class TestMinimumReviewersPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_branch_scope_dict()],
         "minimumApproverCount": 2,
         "creatorVoteCounts": False,
@@ -180,7 +182,7 @@ class TestMinimumReviewersPolicy:
 
 
 class TestCommentRequirementsPolicy:
-    _settings: ClassVar[dict] = {"scope": [_branch_scope_dict()]}  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {"scope": [_branch_scope_dict()]}
 
     def test_to_request(self) -> None:
         policy = CommentRequirementsPolicy(scope=[_branch_scope()])
@@ -209,7 +211,7 @@ class TestCommentRequirementsPolicy:
 
 
 class TestWorkItemLinkingPolicy:
-    _settings: ClassVar[dict] = {"scope": [_branch_scope_dict()]}  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {"scope": [_branch_scope_dict()]}
 
     def test_to_request(self) -> None:
         policy = WorkItemLinkingPolicy(scope=[_branch_scope()])
@@ -234,7 +236,7 @@ class TestWorkItemLinkingPolicy:
 
 
 class TestGitRepositoryPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "enforceConsistentCase": True,
     }
@@ -265,7 +267,7 @@ class TestGitRepositoryPolicy:
 
 
 class TestReservedNamesPolicy:
-    _settings: ClassVar[dict] = {"scope": [_repo_scope_dict()]}  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {"scope": [_repo_scope_dict()]}
 
     def test_to_request(self) -> None:
         policy = ReservedNamesPolicy(scope=[_repo_scope()])
@@ -290,7 +292,7 @@ class TestReservedNamesPolicy:
 
 
 class TestPathLengthPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "maxPathLength": 260,
     }
@@ -318,7 +320,7 @@ class TestPathLengthPolicy:
 
 
 class TestFileSizeRestrictionPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "maximumGitBlobSizeInBytes": 104857600,
         "useUncompressedSize": False,
@@ -353,7 +355,7 @@ class TestFileSizeRestrictionPolicy:
 
 
 class TestFileNamePolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "filenamePatterns": ["*.exe"],
     }
@@ -381,7 +383,7 @@ class TestFileNamePolicy:
 
 
 class TestMergeStrategyPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_branch_scope_dict()],
         "allowSquash": True,
     }
@@ -409,7 +411,7 @@ class TestMergeStrategyPolicy:
 
 
 class TestCommitAuthorEmailPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "authorEmailPatterns": ["*@example.com"],
     }
@@ -441,7 +443,7 @@ _BUILD_DEF_ID = 42
 
 
 class TestBuildPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_branch_scope_dict()],
         "buildDefinitionId": _BUILD_DEF_ID,
         "queueOnSourceUpdateOnly": True,
@@ -481,7 +483,7 @@ class TestBuildPolicy:
 
 
 class TestSearchBranchesPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_repo_scope_dict()],
         "searchBranches": ["refs/heads/main"],
     }
@@ -513,7 +515,7 @@ _REVIEWER_ID = uuid4()
 
 
 class TestRequiredReviewersPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_branch_scope_dict()],
         "requiredReviewerIds": [str(_REVIEWER_ID)],
         "minimumApproverCount": 1,
@@ -550,7 +552,7 @@ _AUTHOR_ID = uuid4()
 
 
 class TestStatusPolicy:
-    _settings: ClassVar[dict] = {  # type: ignore[type-arg]
+    _settings: ClassVar[dict[str, Any]] = {
         "scope": [_branch_scope_dict()],
         "statusName": "ci/build",
         "statusGenre": "build",

@@ -236,6 +236,23 @@ class TestListEnvironmentChecks:
         assert results[0].settings is None
 
     @staticmethod
+    def test_settings_of_another_check_type_stay_raw(api_call: ApiCall) -> None:
+        payload = {
+            "value": [
+                {
+                    "id": 12,
+                    "type": {"id": "ghi", "name": "Task Check"},
+                    "settings": {"definitionRef": {"id": "x"}, "retryInterval": 5},
+                }
+            ]
+        }
+        mock_resp = _make_mock_response(payload)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            (check,) = list_environment_checks(api_call, 5)
+        assert check.settings is None
+        assert check.settings_raw == {"definitionRef": {"id": "x"}, "retryInterval": 5}
+
+    @staticmethod
     def test_passes_resource_parameters(api_call: ApiCall) -> None:
         payload: dict[str, object] = {"value": []}
         mock_resp = _make_mock_response(payload)

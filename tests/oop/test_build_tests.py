@@ -180,6 +180,31 @@ class TestCodeCoverage:
     def test_percent(self) -> None:
         assert self._entry().percent("branch") == pytest.approx(50.0)
 
+    def test_refresh_rereads_the_matching_entry(self) -> None:
+        entry = self._entry()
+        newer = _summary()
+        newer.status = "finalized"
+        newer.coverage_data[0].coverage_stats = [_stats("line", 6, 6)]
+        with patch(f"{_PATH}.get_code_coverage", return_value=newer):
+            entry.refresh()
+        assert entry.status == "finalized"
+        assert entry.percent("line") == pytest.approx(100.0)
+
+    def test_refresh_skips_other_pairs(self) -> None:
+        entry = self._entry(1)
+        with patch(f"{_PATH}.get_code_coverage", return_value=_summary()):
+            entry.refresh()
+        assert (entry.flavor, entry.platform) == ("", "")
+
+    def test_refresh_of_a_vanished_entry_raises(self) -> None:
+        entry = self._entry()
+        gone = CodeCoverageSummary(status="finalized", coverage_data=[])
+        with (
+            patch(f"{_PATH}.get_code_coverage", return_value=gone),
+            pytest.raises(KeyError, match="Debug"),
+        ):
+            entry.refresh()
+
     def test_percent_is_none_without_total_or_stat(self) -> None:
         entry = self._entry(1)
         assert entry.percent() is None
@@ -377,6 +402,14 @@ class TestResultWrites:
         sent = mock_patch.call_args.args[2]
         assert [(u.id, u.outcome) for u in sent] == [(100001, TestOutcome.PASSED)]
         assert result.outcome == "Passed"
+
+    def test_refresh_rereads_the_result(self) -> None:
+        result = self._result()
+        new_info = TestResultInfo.model_validate({"id": 100001, "outcome": "Passed"})
+        with patch(f"{_PATH}.get_test_result", return_value=new_info) as mock_get:
+            result.refresh()
+        assert result.outcome == "Passed"
+        assert mock_get.call_args.args[1:] == (7, 100001)
 
     def test_link_bugs(self) -> None:
         result = self._result()

@@ -85,6 +85,18 @@ class TestOrganization:
         assert len(projects) == 2
         assert projects[0].name == "ICS"
 
+    def test_a_second_listing_refreshes_the_cached_project(self) -> None:
+        svc = _make_service()
+        first = _project_info("ICS")
+        newer = first.model_copy(update={"description": "newer"})
+        with patch("pyado.oop.organization.raw.iter_projects") as mock_iter:
+            mock_iter.return_value = iter([first])
+            (proj,) = svc.org.iter_projects()
+            mock_iter.return_value = iter([newer])
+            (again,) = svc.org.iter_projects()
+        assert again is proj
+        assert proj.info is newer
+
     def test_iter_projects_shares_identity_with_get_project(self) -> None:
         svc = _make_service()
         with patch("pyado.oop.organization.raw.iter_projects") as mock_iter:

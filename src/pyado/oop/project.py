@@ -4,7 +4,6 @@
 
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
-from uuid import UUID
 
 from pyado import raw
 from pyado.oop.boards import ProjectBoards
@@ -106,6 +105,11 @@ class Project:
         return self._api_call
 
     @property
+    def service(self) -> "AzureDevOpsService":
+        """The service this project belongs to - zero-cost."""
+        return self._service
+
+    @property
     def org(self) -> "Organization":
         """Organisation this project belongs to - zero-cost."""
         return self._service.org
@@ -113,6 +117,17 @@ class Project:
     # ------------------------------------------------------------------
     # Refresh
     # ------------------------------------------------------------------
+
+    def update_info(self, info: ProjectInfo) -> None:
+        """Replace the cached project info with fresher data.
+
+        Listings call this when they meet a project that is already cached, so a
+        cached object never keeps data older than the listing.
+
+        Args:
+            info: Project data as returned from the API.
+        """
+        self._info = info
 
     def refresh(self) -> None:
         """Discard cached project info and stale child-scope cache entries.
@@ -233,7 +248,7 @@ class Project:
         teams = [team] if team is not None else list(self.iter_teams())
         for t in teams:
             for info in raw.iter_dashboards(t.api_call):
-                yield Dashboard(t, info)
+                yield Dashboard(t, info, detailed=False)
 
     def list_dashboards(self, team: Team | None = None) -> list[Dashboard]:
         """Return dashboards in this project as a list.
@@ -272,24 +287,10 @@ class Project:
     def get_process_info(self) -> ProcessDetail:
         """Return process detail for this project's work process template.
 
-        Fetches the project capabilities to resolve the template type ID,
-        then queries all process sub-resources (work item types, states,
-        rules, fields, behaviors, and project fields).
+        Same as :meth:`ProjectSettings.get_process_info`; it raises
+        :class:`ValueError` if the project capabilities are not available.
 
         Returns:
             ProcessDetail with all sub-resources populated.
-
-        Raises:
-            ValueError: If the project capabilities are not available.
         """
-        project_with_caps = raw.get_project(
-            self._service.api_call, self._name, include_capabilities=True
-        )
-        caps = project_with_caps.capabilities
-        if caps is None:
-            err_msg = f"No capabilities returned for project {self._name!r}."
-            raise ValueError(err_msg)
-        template_type_id = UUID(caps.process_template.template_type_id)
-        return raw.get_process_info(
-            self._service.api_call, self._api_call, template_type_id
-        )
+        return self.settings.get_process_info()

@@ -55,7 +55,7 @@ class ProjectRepos:
         Yields:
             Repository for each repository in the project.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         for info in raw.iter_repository_details(self._project.api_call):
             repo_api_call = raw.get_repository_api_call(self._project.api_call, info.id)
             cache_key = str(repo_api_call.url)
@@ -68,16 +68,18 @@ class ProjectRepos:
                     ),
                 ),
             )
+            repo.update_info(info)
             yield repo
 
     def _wrap_repository(self, info: RepositoryInfo) -> Repository:
         """Return the cached Repository for *info*, creating it on first use."""
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         repo_api_call = raw.get_repository_api_call(self._project.api_call, info.id)
         repo: Repository = service.oop_api.get_or_cache(
             str(repo_api_call.url),
             lambda: Repository(self._project, repo_api_call, info, service),
         )
+        repo.update_info(info)
         return repo
 
     def get_repository(self, name: str) -> Repository:
@@ -133,7 +135,9 @@ class ProjectRepos:
 
         Args:
             status: Filter by PR lifecycle status.  When ``None`` (default),
-                all PRs are returned regardless of status.  Ignored when
+                only **active** PRs are returned (measured: the server default);
+                pass :attr:`PullRequestStatus.COMPLETED` / ``ABANDONED`` for
+                the others.  Ignored when
                 *criteria* is provided.
             criteria: Full search criteria; overrides *status* when provided.
             expand: Optional ``$expand`` value (e.g. ``"labels"``,
@@ -142,7 +146,7 @@ class ProjectRepos:
         Yields:
             PullRequest for each matching PR, in API-returned order.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         effective_criteria = criteria or PullRequestSearchCriteria(status=status)
         for item in raw.iter_pull_requests(
             self._project.api_call,
@@ -241,7 +245,7 @@ class ProjectRepos:
         Returns:
             PullRequest bound to its (cached) repository.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
+        service = self._project.service
         repo_api_call = raw.get_repository_api_call(
             self._project.api_call, info.repository.id
         )

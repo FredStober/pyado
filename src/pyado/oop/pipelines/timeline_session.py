@@ -52,7 +52,6 @@ from collections.abc import Callable, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
-from time import sleep
 from types import TracebackType
 from typing import Any, Final, Self
 from uuid import UUID, uuid5
@@ -294,6 +293,7 @@ class TimelineSession:
         build_id: int,
         system_token_expiry: float | None = None,
         clock: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
         attempt: int = 1,
         default_icon: StatusIcon | str = StatusIcon.COLOURED,
     ) -> None:
@@ -310,6 +310,8 @@ class TimelineSession:
             system_token_expiry: Epoch at which the System token stops
                 working, if known.
             clock: Source of the current time, replaceable in tests.
+            sleep: Waits for the given seconds, replaceable in tests (so a fake
+                *clock* can be advanced by it).
             attempt: Default attempt mixed into every derived record id (see
                 :meth:`for_attempt`).
             default_icon: The ``refName`` that :meth:`create_job` and
@@ -322,10 +324,15 @@ class TimelineSession:
         self._build_id = build_id
         self._expiry = system_token_expiry
         self._clock = clock
+        self._sleep = sleep
         self._plan_id: UUID | None = None
         self._batch: list[_RecordWrite] | None = None
         self._native_ids: set[UUID] | None = None
         self._log_ids: dict[UUID, BuildLogId] = {}
+        # Records created by this session, so that the tree is known even while
+        # their writes are still queued in a batch and the server has not seen
+        # them yet.
+        self._created: dict[UUID, TimelineTarget] = {}
 
     @classmethod
     def from_tokens(
@@ -594,6 +601,7 @@ class TimelineSession:
             build_id=self._build_id,
             system_token_expiry=self._expiry,
             clock=self._clock,
+            sleep=self._sleep,
             attempt=attempt,
             default_icon=self._default_icon,
         )
@@ -619,9 +627,7 @@ class TimelineSession:
         Raises:
             AzureDevOpsSessionError: If no job can be found for *step*.
         """
-        job_id = (
-            step.record_id if step.type_name == BuildRecordType.JOB else step.parent_id
-        )
+        job_id = self._job_id(step)
         for record in self._records():
             if record.id == job_id and record.type_name == BuildRecordType.JOB:
                 return self.for_attempt(max(record.attempt, 1))
@@ -800,12 +806,14 @@ class TimelineSession:
         )
         self._check_new_id(record_id)
         self._send([write])
-        return TimelineTarget(
+        target = TimelineTarget(
             record_id=record_id,
             parent_id=under.record_id,
             type_name=type_name,
             name=name,
         )
+        self._created[record_id] = target
+        return target
 
     @staticmethod
     def _default_key(under: TimelineTarget, name: str) -> str:
@@ -970,18 +978,57 @@ class TimelineSession:
             user_data=user_data,
         )
 
+    def _parent_types(
+        self, target: TimelineTarget
+    ) -> dict[UUID, tuple[BuildRecordType, UUID | None]]:
+        """Map record id to ``(type, parent id)`` for *target* and its ancestors.
+
+        Records this session created are known locally (also while they are
+        queued in a :meth:`batch`); any other ancestor is read from the
+        server, once.
+
+        Returns:
+            The map; an ancestor that exists nowhere is missing from it.
+        """
+        known = {
+            r.record_id: (r.type_name, r.parent_id) for r in self._created.values()
+        }
+        known[target.record_id] = (target.type_name, target.parent_id)
+        parent = target.parent_id
+        while parent is not None and parent in known:
+            parent = known[parent][1]
+        if parent is not None:
+            for record in self._records():
+                known.setdefault(record.id, (record.type_name, record.parent_id))
+        return known
+
     def _task_depth(self, target: TimelineTarget) -> int:
         """Count the Task ancestors of *target*, itself included.
 
         Returns:
             1 for a task directly under a Job, 2 for a task under that, ...
         """
-        by_id = {r.id: r for r in self._records()}
-        depth, current = 0, by_id.get(target.record_id)
-        while current is not None and current.type_name == BuildRecordType.TASK:
+        known = self._parent_types(target)
+        depth, current = 0, known.get(target.record_id)
+        while current is not None and current[0] == BuildRecordType.TASK:
             depth += 1
-            current = by_id.get(current.parent_id) if current.parent_id else None
+            current = known.get(current[1]) if current[1] else None
         return depth
+
+    def _job_id(self, step: TimelineTarget) -> UUID | None:
+        """Return the id of the Job that contains *step* (or *step* itself).
+
+        Returns:
+            The job id, or ``None`` when no Job is found above *step*.
+        """
+        known = self._parent_types(step)
+        current: UUID | None = step.record_id
+        while current is not None and current in known:
+            type_name, parent_id = known[current]
+            if type_name == BuildRecordType.JOB:
+                return current
+            current = parent_id
+        return None
 
     def set_state(
         self,
@@ -1142,9 +1189,7 @@ class TimelineSession:
         """
         if not lines:
             return
-        job_id = (
-            step.record_id if step.type_name == BuildRecordType.JOB else step.parent_id
-        )
+        job_id = self._job_id(step)
         if job_id is None:
             msg = f"{step.name!r} has no job to receive feed lines"
             raise AzureDevOpsSessionError(msg)
@@ -1211,7 +1256,7 @@ class TimelineSession:
             if self._clock() >= deadline:
                 msg = f"{target.name!r} has no log after {wait:.0f} s"
                 raise AzureDevOpsSessionError(msg)
-            sleep(2.0)
+            self._sleep(2.0)
 
     def attach_log(self, target: TimelineTarget) -> BuildLogId:
         """Allocate a log and attach it to a record that has none.

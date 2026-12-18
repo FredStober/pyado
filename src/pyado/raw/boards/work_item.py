@@ -28,6 +28,7 @@ __all__ = [
     "ClassificationNodeRequest",
     "ClassificationNodeType",
     "ClassificationNodeUrlType",
+    "DestroyedAttachment",
     "EmailRecipients",
     "SprintIterationAttributes",
     "SprintIterationId",
@@ -69,6 +70,7 @@ __all__ = [
     "delete_classification_node",
     "delete_team_iteration",
     "delete_work_item",
+    "delete_work_item_attachment",
     "delete_work_item_comment",
     "get_classification_node",
     "get_query_folder",
@@ -1128,6 +1130,34 @@ def patch_classification_node(
         json=request.model_dump(mode="json", by_alias=True, exclude_unset=True),
     )
     return ClassificationNode.model_validate(response)
+
+
+class DestroyedAttachment(AdoBaseModel):
+    """Result of permanently deleting a work item attachment."""
+
+    attachment: WorkItemAttachmentRef | None = None
+    affected_work_items: list[WorkItemRef] = Field(default_factory=list)
+
+
+def delete_work_item_attachment(
+    project_api_call: ApiCall,
+    attachment_id: WorkItemAttachmentId,
+) -> DestroyedAttachment:
+    """Permanently delete an attachment (the blob, not just a work item link).
+
+    Only ``7.2-preview.4`` documents this route.
+
+    Args:
+        project_api_call: Project-level ADO API call.
+        attachment_id: UUID of the attachment.
+
+    Returns:
+        The deleted attachment and the work items that referenced it.
+    """
+    response = project_api_call.delete(
+        "wit", "attachments", attachment_id, version="7.2-preview.4"
+    )
+    return DestroyedAttachment.model_validate(response)
 
 
 def delete_classification_node(

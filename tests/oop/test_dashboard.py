@@ -57,6 +57,15 @@ class TestDashboardProperties:
         assert isinstance(dash.widgets, list)
         assert len(dash.widgets) == 1
 
+    def test_widgets_of_a_listed_dashboard_are_fetched(self) -> None:
+        listed = DashboardInfo.model_validate({"id": str(uuid4()), "name": "L"})
+        dash = Dashboard(_make_team(), listed, detailed=False)
+        with patch("pyado.oop.overview.dashboard.raw.get_dashboard") as mock_get:
+            mock_get.return_value = _dashboard_info()
+            assert len(dash.widgets) == 1
+            assert len(dash.widgets) == 1
+        mock_get.assert_called_once()
+
     def test_info_returns_stored_info(self) -> None:
         info = _dashboard_info()
         dash = Dashboard(_make_team(), info)

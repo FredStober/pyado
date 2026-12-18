@@ -331,6 +331,34 @@ class TestAreaCreateChild:
         assert mock_create.call_args.args[2] is None
 
 
+class TestCreateChildInvalidatesParent:
+    def test_area_parent_info_is_refetched(self) -> None:
+        area = _make_area(path="\\TestProject\\Team A")
+        node = ClassificationNode.model_validate({"id": 1, "name": "Child"})
+        with (
+            patch("pyado.oop.boards.area.raw.post_classification_node") as mock_post,
+            patch("pyado.oop.boards.area.raw.get_classification_node") as mock_get,
+        ):
+            mock_post.return_value = node
+            area.create_child("Child")
+            _ = area.info
+        mock_get.assert_called_once()
+
+    def test_iteration_parent_info_is_refetched(self) -> None:
+        it = _make_iteration(path="\\TestProject\\Iteration\\Sprint 1")
+        node = ClassificationNode.model_validate({"id": 1, "name": "Child"})
+        with (
+            patch(
+                "pyado.oop.boards.iteration.raw.post_classification_node"
+            ) as mock_post,
+            patch("pyado.oop.boards.iteration.raw.get_classification_node") as mock_get,
+        ):
+            mock_post.return_value = node
+            it.create_child("Child")
+            _ = it.info
+        mock_get.assert_called_once()
+
+
 class TestAreaUpdate:
     def test_update_renames_node_with_relative_path(self) -> None:
         area = _make_area(path="\\TestProject\\Team A")
