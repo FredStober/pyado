@@ -15,6 +15,7 @@ __all__ = [
     "ServiceEndpointCreateRequest",
     "ServiceEndpointId",
     "ServiceEndpointInfo",
+    "ServiceEndpointProjectRef",
     "ServiceEndpointProjectReference",
     "ServiceEndpointUpdateRequest",
     "delete_service_endpoint",
@@ -67,8 +68,8 @@ class ServiceEndpointAuthorization(AdoBaseModel):
     parameters: dict[str, Any] = Field(default_factory=dict)
 
 
-class _SeProjectRef(AdoBaseModel):
-    """Internal: project id/name pair within a service endpoint project reference."""
+class ServiceEndpointProjectRef(AdoBaseModel):
+    """Project id/name pair within a service endpoint project reference."""
 
     id: str
     name: str
@@ -77,9 +78,36 @@ class _SeProjectRef(AdoBaseModel):
 class ServiceEndpointProjectReference(AdoBaseModel):
     """A project reference entry within a service endpoint's project references list."""
 
-    project_reference: _SeProjectRef
+    project_reference: ServiceEndpointProjectRef
     name: str
     description: str | None = None
+
+    @classmethod
+    def for_project(
+        cls,
+        project_id: str,
+        project_name: str,
+        name: str,
+        description: str | None = None,
+    ) -> "ServiceEndpointProjectReference":
+        """Build the reference that shares an endpoint with one project.
+
+        Args:
+            project_id: Project GUID.
+            project_name: Project name.
+            name: Name the endpoint gets in that project.
+            description: Optional description in that project.
+
+        Returns:
+            The project reference for ``service_endpoint_project_references``.
+        """
+        return cls(
+            project_reference=ServiceEndpointProjectRef(
+                id=project_id, name=project_name
+            ),
+            name=name,
+            description=description,
+        )
 
 
 class ServiceEndpointCreateRequest(AdoBaseModel):

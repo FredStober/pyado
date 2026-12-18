@@ -87,6 +87,44 @@ for sub in iter_hook_subscriptions(org_api):
 
 ## Notification subscriptions
 
+Subscriptions are typed end to end: the filter (`Expression`, `Actor` or
+`Artifact`), channel, subscriber and scope are models, not dicts.
+
+```python
+from pyado import (
+    NotificationChannel,
+    NotificationFilter,
+    NotificationScope,
+    NotificationSubscriptionCreate,
+    NotificationSubscriptionUpdate,
+)
+
+for sub in org.iter_notification_subscriptions():
+    print(sub.id, sub.description, sub.status, sub.filter.type if sub.filter else "")
+
+created = org.create_notification_subscription(
+    NotificationSubscriptionCreate(
+        description="Builds of my project",
+        filter=NotificationFilter(
+            type="Expression",
+            event_type="ms.vss-build.build-completed-event",
+        ),
+        channel=NotificationChannel(type="EmailHtml"),
+        # Without a scope the subscription is not tied to the project:
+        scope=NotificationScope(type="project", id=str(proj.id)),
+    )
+)
+org.update_notification_subscription(
+    created.id, NotificationSubscriptionUpdate(description="Updated")
+)
+org.delete_notification_subscription(created.id)
+```
+
+Updates send only the fields you assigned; assigning `None` explicitly clears a
+value (JSON `null`).
+
+### Raw API
+
 ```python
 from pyado.raw import (
     iter_notification_subscriptions,
@@ -96,34 +134,11 @@ from pyado.raw import (
     delete_notification_subscription,
 )
 
-# List all subscriptions
 for sub in iter_notification_subscriptions(org_api):
     print(sub.id, sub.description, sub.status)
 
-# Fetch a single subscription by ID
-sub = get_notification_subscription(org_api, sub_id)
-print(sub.id, sub.description)
-
-# Create a subscription
-body = {
-    "description": "My subscription",
-    "filter": {
-        "eventType": "ms.vss-work.workitem-changed",
-        "criteria": {},
-        "type": "Expression",
-    },
-    "channel": {"type": "EmailHtml"},
-    "subscriber": {"id": "<team-or-user-guid>"},
-}
-new_sub = post_notification_subscription(org_api, body)
-print(new_sub.id)
-
-# Update a subscription (partial update)
-updated = patch_notification_subscription(
-    org_api, new_sub.id, {"description": "Updated"}
-)
-
-# Delete a subscription
+new_sub = post_notification_subscription(org_api, create_request)
+patch_notification_subscription(org_api, new_sub.id, update_request)
 delete_notification_subscription(org_api, new_sub.id)
 ```
 

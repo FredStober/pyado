@@ -7,6 +7,7 @@ import datetime as dt
 import uuid
 from collections.abc import Generator
 
+from pyado import raw
 from pyado.exceptions import AzureDevOpsError
 from pyado.oop import (
     AddFile,
@@ -357,16 +358,18 @@ def _exercise_repo_extras(repo: Repository, branch_name: str, head_sha: str) -> 
     if delete_result and delete_result.commits:
         current_sha = delete_result.commits[0].commit_id
 
-    # Tags.  An annotated tag created through the REST API is only a git
-    # object (no ref), so there is nothing to delete for it.
+    # Tags.  The REST API creates a ``refs/tags/`` ref for an annotated tag too
+    # (measured), so it is deleted again; ``delete_git_tag`` zeroes the ref.
     tag_name = f"pyado-it-tag-{uuid.uuid4().hex[:8]}"
     repo.create_git_tag(tag_name, current_sha)
     repo.delete_git_tag(tag_name, current_sha)
+    annotated_name = f"pyado-it-atag-{uuid.uuid4().hex[:8]}"
     repo.create_annotated_tag(
-        f"pyado-it-atag-{uuid.uuid4().hex[:8]}",
-        "pyado integration test annotated tag",
-        current_sha,
+        annotated_name, "pyado integration test annotated tag", current_sha
     )
+    for ref in raw.iter_tags(repo.api_call):
+        if ref.name == f"refs/tags/{annotated_name}":
+            repo.delete_git_tag(annotated_name, ref.object_id)
 
 
 def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:

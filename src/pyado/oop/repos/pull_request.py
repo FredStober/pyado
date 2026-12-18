@@ -104,6 +104,22 @@ class PullRequest:
         return self._info
 
     @property
+    def details(self) -> PullRequestResponse:
+        """Full pull request data (``completion_options``, ``is_draft``, ...).
+
+        Returns the cached :attr:`info` when it is already a
+        :class:`~pyado.raw.PullRequestResponse`; when it is a list item (from
+        :meth:`ProjectRepos.iter_pull_requests`) one GET fetches and caches
+        the full resource.
+        """
+        info = self.info
+        if isinstance(info, PullRequestResponse):
+            return info
+        full = raw.get_pull_request_details(self._api_call, expand=self._expand)
+        self._info = full
+        return full
+
+    @property
     def id(self) -> PullRequestId:
         """Numeric pull request ID."""
         return self.info.pr_id
@@ -268,6 +284,7 @@ class PullRequest:
             updated tag list.
         """
         raw.post_pull_request_label(self._api_call, name)
+        self._info = None
 
     def remove_tag(self, name: str) -> None:
         """Remove a tag from the pull request.
@@ -281,6 +298,7 @@ class PullRequest:
             updated tag list.
         """
         raw.delete_pull_request_label(self._api_call, name)
+        self._info = None
 
     def sync_tags(self, desired: set[str]) -> None:
         """Synchronise the PR tags to match *desired*.
@@ -641,6 +659,20 @@ class PullRequest:
         """
         yield from raw.iter_pull_request_iterations(self._api_call)
 
+    def iter_iteration_changes(
+        self,
+        iteration_id: PullRequestIteration,
+    ) -> Iterator[PullRequestIterationChange]:
+        """Iterate over the file changes of an iteration, page by page.
+
+        Args:
+            iteration_id: The 1-based iteration number.
+
+        Yields:
+            PullRequestIterationChange for every changed file (all pages).
+        """
+        yield from raw.iter_pull_request_iteration_changes(self._api_call, iteration_id)
+
     def get_iteration_changes(
         self,
         iteration_id: PullRequestIteration,
@@ -671,7 +703,7 @@ class PullRequest:
         if not iterations:
             return
         last_id = max(it.id for it in iterations)
-        yield from self.get_iteration_changes(last_id)
+        yield from self.iter_iteration_changes(last_id)
 
     def enable_auto_complete(
         self,
@@ -698,7 +730,7 @@ class PullRequest:
             if identity_id is not None
             else self.org.get_connection_data().authenticated_user.id
         )
-        raw.patch_pull_request(
+        self._info = raw.patch_pull_request(
             self._api_call,
             PullRequestUpdateRequest(
                 auto_complete_set_by=IdentityIdRef(id=resolved_id),
@@ -713,7 +745,7 @@ class PullRequest:
         automatically when policies pass.  Has no effect if auto-complete
         was not set.  ADO requires an all-zeros GUID to unset auto-complete.
         """
-        raw.patch_pull_request(
+        self._info = raw.patch_pull_request(
             self._api_call,
             PullRequestUpdateRequest(
                 auto_complete_set_by=IdentityIdRef(

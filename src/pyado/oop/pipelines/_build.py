@@ -30,6 +30,7 @@ from pyado.raw import (
     delete_build,
     delete_build_leases,
     get_build_api_call,
+    get_build_details,
     get_pipeline_run,
     iter_approvals,
     iter_build_leases,
@@ -325,11 +326,26 @@ def delete_build_with_leases(
         remove_leases: Delete all leases of the build before the build.  Only
             use this for builds whose leases you created or own.
 
+    A build that is still running cannot be deleted (HTTP 403).  With
+    *remove_leases* this is checked **before** any lease is removed, so a
+    refused delete never leaves the build without its retention leases.
+
     Returns:
         The leases that were removed (empty when *remove_leases* is false).
+
+    Raises:
+        AzureDevOpsSessionError: If *remove_leases* is set and the build has
+            not completed; nothing was changed.
     """
     leases: list[BuildRetentionLease] = []
     if remove_leases:
+        status = get_build_details(build_api_call).status
+        if status != BuildStatus.COMPLETED:
+            message = (
+                f"Build is {status}, not completed: it cannot be deleted yet; "
+                "its retention leases were left in place."
+            )
+            raise AzureDevOpsSessionError(message)
         leases = list(iter_build_leases(build_api_call))
         delete_build_leases(project_api_call, [lease.lease_id for lease in leases])
     delete_build(build_api_call)

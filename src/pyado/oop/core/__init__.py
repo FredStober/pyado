@@ -4,5 +4,6 @@
 
 from pyado.oop.core.process import Process
 from pyado.oop.core.search import OrganizationSearch, ProjectSearch
+from pyado.oop.core.security import SecurityNamespace
 
-__all__ = ["OrganizationSearch", "Process", "ProjectSearch"]
+__all__ = ["OrganizationSearch", "Process", "ProjectSearch", "SecurityNamespace"]

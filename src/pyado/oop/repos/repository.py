@@ -2,9 +2,9 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from time import monotonic, sleep
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, TypeVar
 
 from pyado import raw
 from pyado.exceptions import AzureDevOpsNotFoundError
@@ -24,6 +24,9 @@ from pyado.raw import (
     BranchName,
     BranchStatistics,
     CommitId,
+    GitAsyncOperationRequest,
+    GitAsyncOperationSource,
+    GitAsyncOperationStatus,
     GitCherryPickRequest,
     GitCherryPickResponse,
     GitCommitChange,
@@ -57,6 +60,9 @@ if TYPE_CHECKING:
     from pyado.oop.service import AzureDevOpsService
 
 __all__ = ["Repository"]
+
+
+_OperationT = TypeVar("_OperationT", GitCherryPickResponse, GitRevertResponse)
 
 
 class Repository:
@@ -114,6 +120,15 @@ class Repository:
     def id(self) -> RepositoryId:
         """Repository UUID."""
         return self.info.id
+
+    @property
+    def security_token(self) -> str:
+        """Security token of this repository (``repoV2/{project}/{repo}``).
+
+        Use it with the ``Git Repositories`` security namespace
+        (``org.get_security_namespace("Git Repositories")``).
+        """
+        return raw.make_git_repo_token(self._project.id, self.id)
 
     @property
     def name(self) -> str:
@@ -255,7 +270,9 @@ class Repository:
     # File content access
     # ------------------------------------------------------------------
 
-    def get_file_by_branch(self, path: str, branch: BranchName | None = None) -> str:
+    def get_file_by_branch(
+        self, path: str, branch: BranchName | None = None
+    ) -> str | None:
         """Return the content of a file from the tip of a branch.
 
         Use when latest content is acceptable and mutability is not a concern.
@@ -269,12 +286,13 @@ class Repository:
                 ``"refs/heads/main"``).  ``None`` → repository default branch.
 
         Returns:
-            File content as a UTF-8 string, or ``""`` if the file is absent.
+            File content as a UTF-8 string, or ``None`` if the file (or the
+            branch / commit) does not exist.
         """
         effective = branch if branch is not None else (self.info.default_branch or "")
         return _git.get_file_content_at_branch(self._api_call, path, effective)
 
-    def get_file_by_commit(self, path: str, commit: CommitId) -> str:
+    def get_file_by_commit(self, path: str, commit: CommitId) -> str | None:
         """Return the content of a file at a specific commit.
 
         Fully immutable.  Use for reproducible references, audit trails,
@@ -285,7 +303,8 @@ class Repository:
             commit: Commit SHA to resolve the file at.
 
         Returns:
-            File content as a UTF-8 string, or ``""`` if the file is absent.
+            File content as a UTF-8 string, or ``None`` if the file (or the
+            branch / commit) does not exist.
         """
         return _git.get_file_content_at_commit(self._api_call, path, commit)
 
@@ -1419,6 +1438,52 @@ class Repository:
         """
         return raw.get_git_merge(self._api_call, merge_operation_id)
 
+    def merge(
+        self,
+        source: CommitId,
+        target: CommitId,
+        *,
+        comment: str | None = None,
+        timeout: float = 10.0,
+        poll_interval: float = 0.5,
+    ) -> GitMergeResponse:
+        """Queue a merge of two commits and wait for its terminal status.
+
+        Polls while the operation is ``QUEUED`` or ``IN_PROGRESS``.  A failed
+        merge (conflicts, unresolvable SHAs) is returned, not raised; inspect
+        ``response.status`` and ``response.detailed_status``
+        (``merge_commit_id``, ``failure_message``).
+
+        Args:
+            source: Commit SHA of the source branch tip.
+            target: Commit SHA of the target branch tip.
+            comment: Optional merge commit message.
+            timeout: Maximum number of seconds to wait.  Defaults to 10 s.
+            poll_interval: Seconds between poll attempts.  Defaults to 0.5 s.
+
+        Returns:
+            GitMergeResponse in a terminal status (``COMPLETED``, ``FAILED``
+            or ``ABANDONED``).
+
+        Raises:
+            TimeoutError: If the operation is still ``QUEUED`` or
+                ``IN_PROGRESS`` after *timeout* seconds.
+        """
+        response = self.start_merge(source, target, comment=comment)
+        operation_id = response.merge_operation_id
+        deadline = monotonic() + timeout
+        while response.status in {GitMergeStatus.QUEUED, GitMergeStatus.IN_PROGRESS}:
+            if monotonic() >= deadline:
+                msg = (
+                    f"Merge operation {operation_id} still {response.status} "
+                    f"after {timeout}s."
+                )
+                raise TimeoutError(msg)
+            sleep(poll_interval)
+            if operation_id is not None:
+                response = self.get_merge_status(operation_id)
+        return response
+
     def check_merge_feasible(
         self,
         source: CommitId,
@@ -1429,12 +1494,10 @@ class Repository:
     ) -> bool:
         """Return True if *source* can be merged into *target* without conflicts.
 
-        Queues a merge via ADO and polls until the operation reaches a terminal
-        status or *timeout* seconds elapse.  Returns ``True`` for
-        ``COMPLETED``, ``False`` for ``FAILED`` or ``ABANDONED``.  A failure
-        (including unresolvable commit SHAs or merge conflicts) is reported by
-        ADO as ``FAILED``; details are available via
-        ``response.detailed_status.failure_message``.
+        Runs :meth:`merge`, which waits while the operation is ``QUEUED`` or
+        ``IN_PROGRESS``.  Returns ``True`` for ``COMPLETED``, ``False`` for
+        ``FAILED`` or ``ABANDONED``.  Use :meth:`merge` to get the merge
+        commit id or the failure message.
 
         Args:
             source: Commit SHA of the source branch tip.
@@ -1443,56 +1506,77 @@ class Repository:
                 merge check.  Defaults to 10 s.
             poll_interval: Seconds between poll attempts.  Defaults to 0.5 s.
 
+        :meth:`merge` raises ``TimeoutError`` if the operation is still
+        ``QUEUED`` or ``IN_PROGRESS`` after *timeout* seconds.
+
         Returns:
             True if the merge can be applied cleanly, False if it cannot.
-
-        Raises:
-            TimeoutError: If the operation is still ``QUEUED`` after *timeout*
-                seconds.
         """
-        response = self.start_merge(source, target)
-        operation_id = response.merge_operation_id
-        deadline = monotonic() + timeout
-        while response.status == GitMergeStatus.QUEUED:
-            if monotonic() >= deadline:
-                msg = f"Merge operation {operation_id} still queued after {timeout}s."
-                raise TimeoutError(msg)
-            sleep(poll_interval)
-            if operation_id is not None:
-                response = self.get_merge_status(operation_id)
+        response = self.merge(
+            source, target, timeout=timeout, poll_interval=poll_interval
+        )
         return response.status == GitMergeStatus.COMPLETED
 
     # ------------------------------------------------------------------
-    # Cherry-pick
+    # Cherry-pick and revert
     # ------------------------------------------------------------------
+
+    @staticmethod
+    def _async_request(
+        onto: str,
+        new_branch: str,
+        commits: list[CommitId] | None,
+        pull_request_id: int | None,
+    ) -> GitAsyncOperationRequest:
+        """Build the body of a cherry-pick or revert.
+
+        Returns:
+            The request for ``cherryPicks`` / ``reverts``.
+
+        Raises:
+            ValueError: Unless exactly one of *commits* and *pull_request_id*
+                is given.
+        """
+        if (commits is None) == (pull_request_id is None):
+            message = "Give either commits or pull_request_id"
+            raise ValueError(message)
+        source = (
+            GitAsyncOperationSource.from_commits(commits)
+            if commits is not None
+            else GitAsyncOperationSource(pull_request_id=pull_request_id)
+        )
+        return GitAsyncOperationRequest(
+            generated_ref_name=_make_full_ref(new_branch),
+            onto_ref_name=_make_full_ref(onto),
+            source=source,
+        )
 
     def start_cherry_pick(
         self,
         onto: str,
-        cherry_pick_ref: str,
+        new_branch: str,
+        *,
+        commits: list[CommitId] | None = None,
+        pull_request_id: int | None = None,
     ) -> GitCherryPickResponse:
         """Queue a cherry-pick and return immediately.
 
-        ADO cherry-picks asynchronously.  The response status is typically
-        ``GitCherryPickStatus.QUEUED`` on return.  Poll with
-        :meth:`get_cherry_pick_status` to check for completion.
+        ADO creates *new_branch* from *onto* and applies the commits (or the
+        completed pull request) to it, asynchronously.  Poll with
+        :meth:`get_cherry_pick_status`, or use :meth:`cherry_pick` to wait.
 
         Args:
-            onto: Target branch name (e.g. ``"main"`` or
-                ``"refs/heads/main"``).  The ``refs/heads/`` prefix is added
-                automatically when absent.
-            cherry_pick_ref: Name of the new branch ADO will create containing
-                the cherry-picked commit (short name or full ref).
+            onto: Branch the new branch starts from (short name or full ref).
+            new_branch: Branch ADO creates for the result (short name or ref).
+            commits: Commit SHAs to cherry-pick, oldest first.
+            pull_request_id: A completed pull request to cherry-pick instead.
 
         Returns:
             GitCherryPickResponse with the initial operation status.
         """
+        request = self._async_request(onto, new_branch, commits, pull_request_id)
         return raw.post_git_cherry_pick(
-            self._api_call,
-            GitCherryPickRequest(
-                onto=_make_full_ref(onto),
-                cherry_pick_ref=_make_full_ref(cherry_pick_ref),
-            ),
+            self._api_call, GitCherryPickRequest.model_validate(request.model_dump())
         )
 
     def get_cherry_pick_status(self, cherry_pick_id: int) -> GitCherryPickResponse:
@@ -1506,37 +1590,70 @@ class Repository:
         """
         return raw.get_git_cherry_pick(self._api_call, cherry_pick_id)
 
-    # ------------------------------------------------------------------
-    # Revert
-    # ------------------------------------------------------------------
+    def cherry_pick(
+        self,
+        onto: str,
+        new_branch: str,
+        *,
+        commits: list[CommitId] | None = None,
+        pull_request_id: int | None = None,
+        timeout: float = 30.0,
+        poll_interval: float = 0.5,
+    ) -> GitCherryPickResponse:
+        """Cherry-pick and wait until the operation has finished.
+
+        A conflict is returned, not raised: check ``status`` and
+        ``detailed_status.conflict`` / ``failure_message``.
+
+        Args:
+            onto: Branch the new branch starts from.
+            new_branch: Branch ADO creates for the result.
+            commits: Commit SHAs to cherry-pick, oldest first.
+            pull_request_id: A completed pull request instead of *commits*.
+            timeout: Seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            The finished operation.
+        """
+        response = self.start_cherry_pick(
+            onto, new_branch, commits=commits, pull_request_id=pull_request_id
+        )
+        operation_id = response.cherry_pick_id
+        return self._wait_for(
+            response,
+            lambda: self.get_cherry_pick_status(operation_id or 0),
+            operation_id,
+            timeout,
+            poll_interval,
+        )
 
     def start_revert(
         self,
         onto: str,
-        revert_ref: str,
+        new_branch: str,
+        *,
+        commits: list[CommitId] | None = None,
+        pull_request_id: int | None = None,
     ) -> GitRevertResponse:
         """Queue a revert and return immediately.
 
-        ADO reverts asynchronously.  The response status is typically
-        ``GitRevertStatus.QUEUED`` on return.  Poll with
-        :meth:`get_revert_status` to check for completion.
+        ADO creates *new_branch* from *onto* and reverts the commits (or the
+        completed pull request) on it, asynchronously.  Poll with
+        :meth:`get_revert_status`, or use :meth:`revert` to wait.
 
         Args:
-            onto: Target branch name (e.g. ``"main"`` or
-                ``"refs/heads/main"``).  The ``refs/heads/`` prefix is added
-                automatically when absent.
-            revert_ref: Name of the new branch ADO will create containing the
-                revert commit (short name or full ref).
+            onto: Branch the new branch starts from (short name or full ref).
+            new_branch: Branch ADO creates for the result (short name or ref).
+            commits: Commit SHAs to revert.
+            pull_request_id: A completed pull request to revert instead.
 
         Returns:
             GitRevertResponse with the initial operation status.
         """
+        request = self._async_request(onto, new_branch, commits, pull_request_id)
         return raw.post_git_revert(
-            self._api_call,
-            GitRevertRequest(
-                onto=_make_full_ref(onto),
-                revert_ref=_make_full_ref(revert_ref),
-            ),
+            self._api_call, GitRevertRequest.model_validate(request.model_dump())
         )
 
     def get_revert_status(self, revert_id: int) -> GitRevertResponse:
@@ -1549,3 +1666,68 @@ class Repository:
             GitRevertResponse with the current status.
         """
         return raw.get_git_revert(self._api_call, revert_id)
+
+    def revert(
+        self,
+        onto: str,
+        new_branch: str,
+        *,
+        commits: list[CommitId] | None = None,
+        pull_request_id: int | None = None,
+        timeout: float = 30.0,
+        poll_interval: float = 0.5,
+    ) -> GitRevertResponse:
+        """Revert and wait until the operation has finished.
+
+        Args:
+            onto: Branch the new branch starts from.
+            new_branch: Branch ADO creates for the result.
+            commits: Commit SHAs to revert.
+            pull_request_id: A completed pull request instead of *commits*.
+            timeout: Seconds to wait.
+            poll_interval: Seconds between polls.
+
+        Returns:
+            The finished operation.
+        """
+        response = self.start_revert(
+            onto, new_branch, commits=commits, pull_request_id=pull_request_id
+        )
+        operation_id = response.revert_id
+        return self._wait_for(
+            response,
+            lambda: self.get_revert_status(operation_id or 0),
+            operation_id,
+            timeout,
+            poll_interval,
+        )
+
+    @staticmethod
+    def _wait_for(
+        response: _OperationT,
+        poll: Callable[[], _OperationT],
+        operation_id: int | None,
+        timeout: float,
+        poll_interval: float,
+    ) -> _OperationT:
+        """Poll an asynchronous operation until it leaves queued/in-progress.
+
+        Returns:
+            The finished operation.
+
+        Raises:
+            TimeoutError: If it is still running after *timeout* seconds.
+        """
+        running = {GitAsyncOperationStatus.QUEUED, GitAsyncOperationStatus.IN_PROGRESS}
+        deadline = monotonic() + timeout
+        while response.status in running:
+            if monotonic() >= deadline:
+                message = (
+                    f"Operation {operation_id} still {response.status} "
+                    f"after {timeout}s."
+                )
+                raise TimeoutError(message)
+            sleep(poll_interval)
+            if operation_id is not None:
+                response = poll()
+        return response

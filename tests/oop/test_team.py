@@ -5,14 +5,20 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+import pytest
+
 from pyado.oop import Dashboard, Project, Team
 from pyado.raw import (
+    BugsBehavior,
+    CardSettings,
     DashboardId,
     DashboardInfo,
     SprintIterationInfo,
     TeamFieldSettings,
     TeamFieldValue,
     TeamMember,
+    TeamSettings,
+    TeamSettingsPatch,
 )
 from tests.oop.conftest import (
     _make_project,
@@ -233,3 +239,45 @@ def _team_member(display_name: str = "Alice") -> TeamMember:
             "isTeamAdmin": False,
         }
     )
+
+
+class TestTeamSettingsAndBoards:
+    @staticmethod
+    def _team() -> Team:
+        return Team(_make_project(), _team_info(), _make_service())
+
+    def test_get_and_update_settings(self) -> None:
+        team = self._team()
+        settings = TeamSettings(bugs_behavior=BugsBehavior.OFF)
+        patch_body = TeamSettingsPatch(bugs_behavior=BugsBehavior.OFF)
+        with (
+            patch("pyado.oop.boards.team.raw.get_team_settings") as mock_get,
+            patch("pyado.oop.boards.team.raw.patch_team_settings") as mock_patch,
+        ):
+            mock_get.return_value = settings
+            mock_patch.return_value = settings
+            assert team.get_settings() is settings
+            assert team.update_settings(patch_body) is settings
+        mock_get.assert_called_once_with(team.api_call)
+        mock_patch.assert_called_once_with(team.api_call, patch_body)
+
+    @pytest.mark.parametrize(
+        ("method", "raw_name", "args"),
+        [
+            ("list_boards", "get_boards", ()),
+            ("get_board_columns", "get_board_columns", ("Stories",)),
+            ("set_board_columns", "put_board_columns", ("Stories", [])),
+            ("get_board_rows", "get_board_rows", ("Stories",)),
+            ("set_board_rows", "put_board_rows", ("Stories", [])),
+            ("get_card_settings", "get_card_settings", ("Stories",)),
+            ("set_card_settings", "put_card_settings", ("Stories", CardSettings())),
+        ],
+    )
+    def test_board_methods_delegate(
+        self, method: str, raw_name: str, args: tuple[object, ...]
+    ) -> None:
+        team = self._team()
+        with patch(f"pyado.oop.boards.team.raw.{raw_name}") as mock_raw:
+            mock_raw.return_value = "sentinel"
+            assert getattr(team, method)(*args) == "sentinel"
+        mock_raw.assert_called_once_with(team.api_call, *args)

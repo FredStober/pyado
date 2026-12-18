@@ -23,6 +23,10 @@ flowchart LR
 ```python
 build = proj.pipelines.get_build(456)
 
+# Lazy variant: no request until a property needs the build details
+lazy = proj.pipelines.get_build(456, lazy=True)
+records = proj.pipelines.list_timeline_records(456)  # exactly one request
+
 # Properties
 print(build.id, build.number, build.status, build.result)
 print(build.source_branch, build.source_version)

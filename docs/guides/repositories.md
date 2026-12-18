@@ -32,6 +32,7 @@ for repo in proj.repos.iter_repositories():
 text = repo.get_file_by_branch("/config.json", "main")
 text = repo.get_file_by_commit("/config.json", "abc123")
 raw_bytes = repo.get_file_bytes_by_branch("/image.png", "main")
+# All four return None when the file (or branch) does not exist.
 
 # Git refs
 for ref in repo.iter_refs(name_filter="heads/release/"):
@@ -110,7 +111,7 @@ result = repo.commit(
 print(result.commits[0].commit_id)
 
 # Advanced: build ref updates and commits manually
-ref_update = pyado.make_ref_update("main", current_head_sha)
+ref_update = pyado.raw.make_ref_update("main", current_head_sha)
 commit = pyado.GitPushCommit(
     comment="msg", changes=[...]
 )  # see "Pushing multiple changes"
@@ -454,7 +455,7 @@ from pyado.raw import (
     post_annotated_tag,
     get_annotated_tag,
     iter_tags,
-    delete_tag,
+    delete_git_tag,
     AnnotatedTagRequest,
     TagName,
 )
@@ -479,6 +480,8 @@ tag = get_annotated_tag(repo_api, tag_object_id)
 for tag_ref in iter_tags(repo_api):
     print(tag_ref.name, tag_ref.object_id)
 
-# Delete a tag
-delete_tag(repo_api, TagName("v1.2.3"))
+# Delete a tag: pass the object id the ref currently points at.  For an
+# annotated tag the REST API also creates a refs/tags/ ref, whose object is the
+# tag object, not the commit.
+delete_git_tag(repo_api, "v1.2.3", tag_ref.object_id)
 ```

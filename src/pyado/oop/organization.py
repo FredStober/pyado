@@ -10,12 +10,15 @@ from uuid import UUID
 from pyado import raw
 from pyado.oop.core.process import Process
 from pyado.oop.core.search import OrganizationSearch
+from pyado.oop.core.security import SecurityNamespace
 from pyado.oop.pipelines.agent import AgentPool
 from pyado.oop.project import Project
+from pyado.oop.repos.pull_request import PullRequest
 from pyado.raw import (
     AccessLevel,
     ApiCall,
     ConnectionData,
+    DownloadedContent,
     GraphGroup,
     GraphMembership,
     GraphUser,
@@ -25,11 +28,15 @@ from pyado.raw import (
     HookSubscriptionInfo,
     HookSubscriptionUpdateRequest,
     IdentityInfo,
+    IdentityMembership,
     NotificationSubscription,
+    NotificationSubscriptionCreate,
+    NotificationSubscriptionUpdate,
     PersonalAccessToken,
     ProcessCreateRequest,
     ProcessDetail,
     ProcessId,
+    PullRequestId,
     UserEntitlement,
     UserEntitlementCreateRequest,
     UserProfile,
@@ -88,18 +95,33 @@ class Organization:
         """Organisation-level API call for direct use with pyado.raw functions."""
         return self._service.api_call
 
+    @property
+    def root_api_call(self) -> ApiCall:
+        """Organisation root call *without* the ``/_apis`` suffix.
+
+        The security and ACL functions of ``pyado.raw`` (``get_namespace_acl``,
+        ``get_identities_by_subject_descriptor`` ...) expect this form and add
+        ``_apis`` themselves.
+        """
+        return self._service.oop_api.org_base_api_call
+
     # ------------------------------------------------------------------
     # Projects
     # ------------------------------------------------------------------
 
-    def get_project(self, name: str) -> Project:
+    def get_project(self, name: str, *, lazy: bool = False) -> Project:
         """Return a wrapper for a project by name, fetching details from the API.
 
         The project is cached in the service - subsequent calls with the same
-        name return the same :class:`~pyado.oop.project.Project` instance.
+        name return the same :class:`~pyado.oop.project.Project` instance
+        (also across ``lazy`` values: a cached lazy project is not validated
+        by a later non-lazy call).
 
         Args:
-            name: Project name (case-sensitive, as it appears in ADO).
+            name: Project name (case-sensitive, as it appears in ADO) or
+                project UUID string.
+            lazy: If true, make no request now: existence is not checked and
+                the details load on first access of :attr:`Project.info`.
 
         Returns:
             Project wrapping the requested project.
@@ -108,10 +130,37 @@ class Organization:
         cache_key = str(api_call.url)
 
         def factory() -> Project:
+            if lazy:
+                return Project(self._service, name)
             info = raw.get_project(self._service.api_call, name)
             return Project(self._service, info.name, info)
 
         return self._service.oop_api.get_or_cache(cache_key, factory)
+
+    def get_pull_request(self, pr_id: PullRequestId) -> PullRequest:
+        """Return a pull request by id without knowing its project.
+
+        Pull request ids are unique within an organisation, so one
+        ``GET _apis/git/pullrequests/{id}`` finds the project and repository.
+
+        Args:
+            pr_id: Numeric pull request id.
+
+        Returns:
+            PullRequest wrapping the pull request.
+
+        A missing pull request raises ``AzureDevOpsNotFoundError``.
+
+        Raises:
+            ValueError: If the response does not name the pull request's
+                project.
+        """
+        info = raw.get_pull_request_by_id(self._service.api_call, pr_id)
+        project_ref = info.repository.project
+        if project_ref is None or project_ref.name is None:
+            err_msg = f"Pull request {pr_id} does not report its project."
+            raise ValueError(err_msg)
+        return self.get_project(project_ref.name).repos.wrap_pull_request(info)
 
     def iter_projects(self) -> Iterator[Project]:
         """Iterate over all projects in the organisation.
@@ -200,20 +249,165 @@ class Organization:
             self._service.oop_api.org_base_api_call.session, url
         )
 
+    def download_url_with_type(self, url: str) -> DownloadedContent:
+        """Download an Azure DevOps URL and keep the reported media type.
+
+        Same restrictions as :meth:`download_url`.
+
+        Args:
+            url: Absolute ``https`` URL on an Azure DevOps host.
+
+        Returns:
+            The body and its ``Content-Type`` (``None`` if absent).
+        """
+        return raw.get_ado_url_content(
+            self._service.oop_api.org_base_api_call.session, url
+        )
+
     # ------------------------------------------------------------------
     # Identity / graph
     # ------------------------------------------------------------------
 
-    def get_identities(self, descriptors: list[str]) -> list[IdentityInfo]:
+    def get_identities(
+        self, descriptors: list[str], *, strict: bool = False
+    ) -> dict[str, IdentityInfo]:
         """Return identity info for a list of subject descriptors.
 
         Args:
             descriptors: List of subject descriptor strings to look up.
+            strict: Raise instead of omitting descriptors that cannot be
+                resolved.
 
         Returns:
-            List of IdentityInfo objects, one per resolved descriptor.
+            Mapping from each requested descriptor to its IdentityInfo.
+            Unresolved descriptors are absent unless *strict* is set.
         """
-        return raw.get_identities(self._service.oop_api.vssps_api_call, descriptors)
+        return raw.get_identities(
+            self._service.oop_api.vssps_api_call, descriptors, strict=strict
+        )
+
+    def iter_group_members(self, group_descriptor: str) -> Iterator[str]:
+        """Iterate over the direct members of a group.
+
+        Args:
+            group_descriptor: Subject descriptor of the group.
+
+        Yields:
+            Subject descriptor of each member.
+        """
+        yield from raw.iter_graph_memberships(
+            self._service.oop_api.vssps_api_call, group_descriptor
+        )
+
+    def list_group_members(self, group_descriptor: str) -> list[str]:
+        """Return the direct members of a group as a list."""
+        return list(self.iter_group_members(group_descriptor))
+
+    def get_identities_by_ids(
+        self,
+        identity_ids: list[str],
+        *,
+        query_membership: IdentityMembership = IdentityMembership.DIRECT,
+    ) -> dict[str, IdentityInfo]:
+        """Look up identities by id, with their memberships.
+
+        Args:
+            identity_ids: Identity GUIDs.
+            query_membership: Memberships to include; ``IdentityInfo.members``
+                and ``member_of`` list identity descriptors (storage keys).
+
+        Returns:
+            Mapping from identity id to IdentityInfo; unknown ids are absent.
+        """
+        return raw.get_identities_by_ids(
+            self._service.oop_api.vssps_api_call,
+            identity_ids,
+            query_membership=query_membership,
+        )
+
+    def query_graph_users(self, query: str) -> list[GraphUser]:
+        """Search users by name, mail address or principal name.
+
+        Args:
+            query: Text to search for.
+
+        Returns:
+            The matching users.
+        """
+        return raw.query_graph_users(self._service.oop_api.vssps_api_call, query)
+
+    def query_graph_groups(self, query: str) -> list[GraphGroup]:
+        """Search groups by name.
+
+        Args:
+            query: Text to search for.
+
+        Returns:
+            The matching groups.
+        """
+        return raw.query_graph_groups(self._service.oop_api.vssps_api_call, query)
+
+    def resolve_storage_keys(self, subject_descriptors: list[str]) -> dict[str, str]:
+        """Convert subject descriptors (``aad.``, ``vssgp.``) to storage keys.
+
+        Storage keys (``Microsoft.TeamFoundation.Identity;S-1-9-...``) are what
+        ACL entries use.
+
+        Args:
+            subject_descriptors: Descriptors to convert.
+
+        Returns:
+            Subject descriptor -> storage key; unresolvable ones are absent.
+        """
+        return raw.get_identities_by_subject_descriptor(
+            self.root_api_call, subject_descriptors
+        )
+
+    def resolve_subject_descriptors(self, storage_keys: list[str]) -> dict[str, str]:
+        """Convert ACL storage keys back to subject descriptors.
+
+        Args:
+            storage_keys: Storage keys, as found in ACL entries.
+
+        Returns:
+            Storage key -> subject descriptor; unresolvable ones are absent.
+        """
+        return raw.get_identities_by_descriptor(self.root_api_call, storage_keys)
+
+    # ------------------------------------------------------------------
+    # Security namespaces
+    # ------------------------------------------------------------------
+
+    def iter_security_namespaces(self) -> Iterator[SecurityNamespace]:
+        """Iterate over all security namespaces.
+
+        Yields:
+            SecurityNamespace for each namespace of the organisation.
+        """
+        for info in raw.iter_security_namespaces(self.root_api_call):
+            yield SecurityNamespace(self, info)
+
+    def list_security_namespaces(self) -> list[SecurityNamespace]:
+        """Return all security namespaces as a list."""
+        return list(self.iter_security_namespaces())
+
+    def get_security_namespace(self, name_or_id: str) -> SecurityNamespace:
+        """Return a security namespace by name (case-insensitive) or GUID.
+
+        Args:
+            name_or_id: e.g. ``"Git Repositories"``, ``"Build"`` or a GUID.
+
+        Returns:
+            The matching namespace.
+
+        Raises:
+            KeyError: If no namespace matches.
+        """
+        wanted = name_or_id.strip().lower()
+        for namespace in self.iter_security_namespaces():
+            if wanted in {namespace.id.lower(), namespace.name.strip().lower()}:
+                return namespace
+        raise KeyError(name_or_id)
 
     def iter_graph_groups(self) -> Iterator[GraphGroup]:
         """Iterate over all graph groups in the organisation.
@@ -294,6 +488,58 @@ class Organization:
     def list_notification_subscriptions(self) -> list[NotificationSubscription]:
         """Return all notification subscriptions as a list."""
         return list(self.iter_notification_subscriptions())
+
+    def get_notification_subscription(
+        self, subscription_id: str
+    ) -> NotificationSubscription:
+        """Return one notification subscription.
+
+        Args:
+            subscription_id: Subscription id.
+
+        Returns:
+            The subscription.
+        """
+        return raw.get_notification_subscription(self.api_call, subscription_id)
+
+    def create_notification_subscription(
+        self, subscription: NotificationSubscriptionCreate
+    ) -> NotificationSubscription:
+        """Create a notification subscription.
+
+        Give the request a ``scope`` of type ``project`` to tie it to a project.
+
+        Args:
+            subscription: What to create.
+
+        Returns:
+            The created subscription.
+        """
+        return raw.post_notification_subscription(self.api_call, subscription)
+
+    def update_notification_subscription(
+        self, subscription_id: str, update: NotificationSubscriptionUpdate
+    ) -> NotificationSubscription:
+        """Change a notification subscription (``None`` fields are kept).
+
+        Args:
+            subscription_id: Subscription id.
+            update: The fields to change.
+
+        Returns:
+            The updated subscription.
+        """
+        return raw.patch_notification_subscription(
+            self.api_call, subscription_id, update
+        )
+
+    def delete_notification_subscription(self, subscription_id: str) -> None:
+        """Delete a notification subscription.
+
+        Args:
+            subscription_id: Subscription id.
+        """
+        raw.delete_notification_subscription(self.api_call, subscription_id)
 
     # ------------------------------------------------------------------
     # Hook subscriptions

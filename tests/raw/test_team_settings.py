@@ -9,6 +9,9 @@ import requests
 
 from pyado.raw._core import ApiCall
 from pyado.raw.boards.team_settings import (
+    BugsBehavior,
+    TeamSettingsPatch,
+    WorkingDay,
     get_team_iterations,
     get_team_settings,
     patch_team_field_values,
@@ -17,50 +20,82 @@ from pyado.raw.boards.team_settings import (
 from pyado.raw.boards.work_item import TeamFieldSettings, TeamFieldValue
 from tests.conftest import _make_mock_response
 
-_ITERATION_ID = "iter-guid-001"
-
 
 class TestGetTeamSettings:
     @staticmethod
-    def test_returns_settings(api_call: ApiCall) -> None:
-        payload: dict[str, Any] = {"bugsBehavior": "asRequirements", "workingDays": []}
+    def test_parses_live_shape(api_call: ApiCall) -> None:
+        payload: dict[str, Any] = {
+            "backlogIteration": {
+                "id": "81aa24bd",
+                "name": "ICS",
+                "path": "",
+                "url": "https://x/Iterations",
+            },
+            "bugsBehavior": "asRequirements",
+            "workingDays": ["monday", "friday"],
+            "backlogVisibilities": {"Microsoft.EpicCategory": True},
+            "defaultIteration": {"id": "b2d5", "name": "Sprint 139"},
+            "defaultIterationMacro": "@currentIteration",
+            "url": "https://x/teamsettings",
+        }
         mock_resp = _make_mock_response(payload)
         with patch.object(requests.Session, "request", return_value=mock_resp):
             result = get_team_settings(api_call)
-        assert result["bugsBehavior"] == "asRequirements"
+        assert result.bugs_behavior == BugsBehavior.AS_REQUIREMENTS
+        assert result.working_days == [WorkingDay.MONDAY, WorkingDay.FRIDAY]
+        assert result.backlog_iteration is not None
+        assert result.backlog_iteration.path is not None
+        assert not result.backlog_iteration.path
+        assert result.backlog_visibilities == {"Microsoft.EpicCategory": True}
+        assert result.default_iteration_macro == "@currentIteration"
 
 
 class TestPatchTeamSettings:
     @staticmethod
-    def test_returns_updated_settings(api_call: ApiCall) -> None:
-        payload: dict[str, Any] = {"bugsBehavior": "asTasks"}
-        mock_resp = _make_mock_response(payload)
-        with patch.object(requests.Session, "request", return_value=mock_resp):
-            result = patch_team_settings(api_call, {"bugsBehavior": "asTasks"})
-        assert result["bugsBehavior"] == "asTasks"
+    def test_sends_only_set_fields(api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response({"bugsBehavior": "asTasks"})
+        patch_body = TeamSettingsPatch(
+            bugs_behavior=BugsBehavior.AS_TASKS,
+            working_days=[WorkingDay.MONDAY],
+            default_iteration_macro="@currentIteration",
+        )
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            result = patch_team_settings(api_call, patch_body)
+        assert mock_req.call_args.args[0] == "PATCH"
+        assert mock_req.call_args.kwargs["json"] == {
+            "bugsBehavior": "asTasks",
+            "workingDays": ["monday"],
+            "defaultIterationMacro": "@currentIteration",
+        }
+        assert result.bugs_behavior == BugsBehavior.AS_TASKS
 
 
 class TestGetTeamIterations:
     @staticmethod
-    def test_returns_iterations(api_call: ApiCall) -> None:
+    def test_returns_typed_iterations(api_call: ApiCall) -> None:
         payload: dict[str, Any] = {
+            "count": 1,
             "value": [
-                {"id": _ITERATION_ID, "name": "Sprint 1"},
-                {"id": "iter-guid-002", "name": "Sprint 2"},
-            ]
+                {
+                    "id": "0f4a6eb4-fb50-4f44-9db2-fea1c37abc1a",
+                    "name": "Sprint 72",
+                    "path": "ICS\\Release 2023-1\\Sprint 72",
+                    "attributes": {
+                        "startDate": "2023-01-09T00:00:00Z",
+                        "finishDate": "2023-01-27T00:00:00Z",
+                        "timeFrame": "past",
+                    },
+                }
+            ],
         }
         mock_resp = _make_mock_response(payload)
         with patch.object(requests.Session, "request", return_value=mock_resp):
             result = get_team_iterations(api_call)
-        assert len(result) == 2
-        assert result[0]["name"] == "Sprint 1"
-
-    @staticmethod
-    def test_returns_empty_when_no_value(api_call: ApiCall) -> None:
-        mock_resp = _make_mock_response({})
-        with patch.object(requests.Session, "request", return_value=mock_resp):
-            result = get_team_iterations(api_call)
-        assert result == []
+        assert [i.name for i in result] == ["Sprint 72"]
+        assert result[0].attributes is not None
+        assert result[0].attributes.start_date is not None
 
 
 class TestPatchTeamFieldValues:
@@ -83,3 +118,17 @@ class TestPatchTeamFieldValues:
         assert isinstance(result, TeamFieldSettings)
         assert result.default_value == "MyProject\\New"
         assert result.values[0].include_children is True
+
+
+class TestPartialBodies:
+    @staticmethod
+    def test_explicit_none_is_sent_as_null_but_unassigned_is_not(
+        api_call: ApiCall,
+    ) -> None:
+        mock_resp = _make_mock_response({})
+        patch_body = TeamSettingsPatch(default_iteration_macro=None)
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            patch_team_settings(api_call, patch_body)
+        assert mock_req.call_args.kwargs["json"] == {"defaultIterationMacro": None}

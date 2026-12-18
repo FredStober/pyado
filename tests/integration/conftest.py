@@ -17,14 +17,24 @@ from pyado.oop import (
 )
 from tests.integration.raw._support import _load_config
 
-_CFG_PATH = pathlib.Path("test.json")
+_CFG_PATH = pathlib.Path(__file__).resolve().parents[2] / "test.json"
 
 
-def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Skip all integration tests when test.json is not present."""
-    if _CFG_PATH.exists():
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Skip the integration tests unless asked for and configured.
+
+    They run only with ``--integration`` (some of them write to the test
+    organisation) and only when ``test.json`` exists in the repository root.
+    """
+    if not config.getoption("--integration"):
+        reason = "live test: pass --integration to run it (needs test.json)"
+    elif not _CFG_PATH.exists():
+        reason = "test.json not found - no ADO credentials available"
+    else:
         return
-    skip = pytest.mark.skip(reason="test.json not found — no ADO credentials available")
+    skip = pytest.mark.skip(reason=reason)
     for item in items:
         if "integration" in str(item.fspath):
             item.add_marker(skip)

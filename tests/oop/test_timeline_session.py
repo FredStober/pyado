@@ -7,7 +7,7 @@ import contextlib
 import json
 import warnings
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4, uuid5
 
 import pytest
@@ -923,6 +923,48 @@ class TestFromTokens:
             org_name="org", project_id=uuid4(), build_id=1, admin_token=PAT
         )
         assert only_admin.seconds_until_system_token_expires() is None
+
+    def test_admin_bearer_sends_authorization_bearer(self) -> None:
+        bearer = TimelineSession.from_tokens(
+            org_name="org",
+            project_id=uuid4(),
+            build_id=1,
+            admin_token="tok",  # ruff: ignore[hardcoded-password-func-arg]
+            admin_bearer=True,
+        )
+        pat = TimelineSession.from_tokens(
+            org_name="org", project_id=uuid4(), build_id=1, admin_token=PAT
+        )
+        assert type(bearer._admin.session.auth).__name__ == "_BearerAuth"
+        assert type(pat._admin.session.auth).__name__ == "HTTPBasicAuth"
+
+
+class TestReadingAndLifecycle:
+    """Public timeline reading and session closing."""
+
+    def test_records_are_public_and_agree(
+        self, session: TimelineSession, ado: FakeAdo
+    ) -> None:
+        listed = session.list_records()
+        assert [r.id for r in session.iter_records()] == [r.id for r in listed]
+        assert len(listed) == len(ado.records)
+
+    def test_close_closes_both_credentials(self) -> None:
+        admin, system = FakeAdo(), FakeAdo()
+        with (
+            patch.object(admin, "close") as admin_close,
+            patch.object(system, "close") as system_close,
+            _session(admin, MagicMock(), system=system) as session,
+        ):
+            assert isinstance(session, TimelineSession)
+        admin_close.assert_called_once_with()
+        system_close.assert_called_once_with()
+
+    def test_close_without_system_credential(self) -> None:
+        admin = FakeAdo()
+        with patch.object(admin, "close") as admin_close:
+            _session(admin, MagicMock()).close()
+        admin_close.assert_called_once_with()
 
 
 class TestSummaries:

@@ -5,7 +5,7 @@
 from collections.abc import Iterator
 from typing import TypeAlias
 
-from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef
+from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef, iter_skip_pages
 
 __all__ = [
     "TeamId",
@@ -135,10 +135,16 @@ def iter_team_members(
     Yields:
         TeamMember for each member of the team.
     """
-    response = org_api_call.get(
-        "projects", project_name, "teams", team_id, "members", version="7.1"
-    )
-    yield from _TeamMemberResults.model_validate(response).value
+    for page in iter_skip_pages(
+        org_api_call,
+        "projects",
+        project_name,
+        "teams",
+        team_id,
+        "members",
+        version="7.1",
+    ):
+        yield from _TeamMemberResults.model_validate(page).value
 
 
 def list_teams(org_api_call: ApiCall, project_name: str) -> list[TeamInfo]:

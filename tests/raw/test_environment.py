@@ -6,6 +6,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import requests
+from requests.structures import CaseInsensitiveDict
 
 from pyado.raw import (
     ApiCall,
@@ -19,6 +20,7 @@ from pyado.raw import (
     get_environment_api_call,
     iter_environment_checks,
     iter_environment_deployments,
+    iter_environments,
     list_environment_checks,
     list_environment_deployments,
     list_environments,
@@ -310,3 +312,29 @@ class TestDeploymentRecordFields:
         )
         assert record.definition_name == "CI"
         assert record.build_id is None
+
+
+class TestIterEnvironmentsPaging:
+    @staticmethod
+    def _env(env_id: int) -> dict[str, object]:
+        return {
+            "id": env_id,
+            "name": f"env{env_id}",
+            "createdBy": {"id": "abc", "displayName": "Alice"},
+            "lastModifiedBy": {"id": "abc", "displayName": "Alice"},
+            "project": {"id": "p1", "name": "MyProject"},
+        }
+
+    def test_follows_continuation_header(self, api_call: ApiCall) -> None:
+        first = _make_mock_response({"value": [self._env(1)]})
+        first.headers = CaseInsensitiveDict(
+            {"Content-Type": "application/json", "X-MS-ContinuationToken": "Checks"}
+        )
+        second = _make_mock_response({"value": [self._env(2)]})
+        second.headers = CaseInsensitiveDict({"Content-Type": "application/json"})
+        with patch.object(
+            requests.Session, "request", side_effect=[first, second]
+        ) as req:
+            result = list(iter_environments(api_call))
+        assert [e.id for e in result] == [1, 2]
+        assert req.call_args_list[1].kwargs["params"]["continuationToken"] == "Checks"

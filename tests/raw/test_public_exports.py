@@ -2,6 +2,9 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import importlib
+import pkgutil
+
 import pytest
 
 import pyado
@@ -64,3 +67,23 @@ def test_symbol_is_exported_from_raw(name: str) -> None:
 def test_ace_entry_exported_from_pyado() -> None:
     """``AceEntry`` is re-exported from the top-level package."""
     assert pyado.AceEntry is pyado.raw.AceEntry
+
+
+def test_every_callable_raw_exports_is_in_its_modules_all() -> None:
+    """A public name re-exported by ``pyado.raw`` is listed in its home ``__all__``."""
+    raw_pkg = pyado.raw
+    problems: list[str] = []
+    for info in pkgutil.walk_packages(raw_pkg.__path__, "pyado.raw."):
+        module = importlib.import_module(info.name)
+        names = getattr(module, "__all__", None)
+        if names is None:
+            continue
+        problems.extend(
+            f"{info.name}: {name}"
+            for name in dir(raw_pkg)
+            if not name.startswith("_")
+            and callable(getattr(raw_pkg, name))
+            and getattr(getattr(raw_pkg, name), "__module__", None) == info.name
+            and name not in names
+        )
+    assert problems == []

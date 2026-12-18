@@ -169,6 +169,8 @@ def _make_raw_mock_response(content: bytes, *, raise_error: bool = False) -> Mag
     """
     mock = MagicMock(spec=requests.Response)
     mock.content = content
+    mock.url = "https://dev.azure.com/org/proj/_apis/git/items"
+    mock.headers = {"Content-Type": "application/octet-stream"}
     if raise_error:
         mock.status_code = 404
         mock.raise_for_status.side_effect = requests.exceptions.HTTPError("404")
@@ -192,21 +194,22 @@ class TestGetFileContentAtCommit:
         assert result == "print('hello')"
 
     @staticmethod
-    def test_returns_empty_string_on_runtime_error(repo_api_call: ApiCall) -> None:
-        """Returns an empty string when the API raises RuntimeError (e.g. 404)."""
+    def test_returns_none_on_not_found(repo_api_call: ApiCall) -> None:
+        """Returns None when the API answers 404."""
         mock_response = _make_raw_mock_response(b"", raise_error=True)
         with patch.object(requests.Session, "request", return_value=mock_response):
             result = get_file_content_at_commit(
                 repo_api_call, "/missing.py", COMMIT_SHA
             )
-        assert not result
+        assert result is None
 
     @staticmethod
     def test_returns_empty_string_when_content_is_empty(repo_api_call: ApiCall) -> None:
-        """Returns an empty string when the response has empty content."""
+        """An existing empty file is "", not None."""
         mock_response = _make_raw_mock_response(b"")
         with patch.object(requests.Session, "request", return_value=mock_response):
             result = get_file_content_at_commit(repo_api_call, "/empty.py", COMMIT_SHA)
+        assert result is not None
         assert not result
 
 
@@ -493,12 +496,12 @@ class TestGetFileContentAtBranch:
         assert called_params["versionDescriptor.version"] == "main"
 
     @staticmethod
-    def test_returns_empty_string_on_error(repo_api_call: ApiCall) -> None:
-        """Returns empty string when the file does not exist on the branch."""
+    def test_returns_none_on_error(repo_api_call: ApiCall) -> None:
+        """Returns None when the file does not exist on the branch."""
         mock_response = _make_raw_mock_response(b"", raise_error=True)
         with patch.object(requests.Session, "request", return_value=mock_response):
             result = get_file_content_at_branch(repo_api_call, "/missing.txt", "main")
-        assert not result
+        assert result is None
 
 
 class TestGetRepositoryCommits:
@@ -1497,3 +1500,47 @@ class TestGitRefCreator:
     def test_creator_defaults_to_none() -> None:
         ref = GitRef.model_validate({"name": "refs/heads/x", "objectId": "a" * 40})
         assert ref.creator is None
+
+
+class TestRepositoryListingsPaging:
+    @staticmethod
+    def _resp(items: list[dict[str, Any]], token: str | None = None) -> Any:
+        response = _make_mock_response({"value": items})
+        response.headers = {"Content-Type": "application/json"}
+        if token:
+            response.headers["x-ms-continuationtoken"] = token
+        return response
+
+    def test_refs_follow_continuation(self, repo_api_call: ApiCall) -> None:
+        ref = {"name": "refs/heads/a", "objectId": "ab" * 20}
+        pages = [
+            self._resp([ref], "next"),
+            self._resp([{**ref, "name": "refs/heads/b"}]),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages):
+            names = [r.name for r in iter_refs(repo_api_call)]
+        assert names == ["refs/heads/a", "refs/heads/b"]
+
+    def test_commits_without_top_read_all_pages(self, repo_api_call: ApiCall) -> None:
+        pages = [
+            self._resp([{"commitId": "c1"}, {"commitId": "c2"}]),
+            self._resp([{"commitId": "c3"}]),
+            self._resp([]),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = get_repository_commits(repo_api_call)
+        assert [c.commit_id for c in result] == ["c1", "c2", "c3"]
+        assert req.call_args_list[1].kwargs["params"]["searchCriteria.$skip"] == 2
+
+    def test_commits_with_skip_only_request_a_single_page(
+        self, repo_api_call: ApiCall
+    ) -> None:
+        with patch.object(
+            requests.Session, "request", return_value=self._resp([{"commitId": "c9"}])
+        ) as req:
+            result = get_repository_commits(
+                repo_api_call, GitCommitSearchCriteria(skip=5)
+            )
+        assert len(result) == 1
+        assert req.call_count == 1
+        assert req.call_args.kwargs["params"]["searchCriteria.$skip"] == 5

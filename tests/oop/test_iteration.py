@@ -183,7 +183,7 @@ class TestIteration:
             "pyado.oop.boards.iteration.raw.patch_classification_node"
         ) as mock_patch:
             mock_patch.return_value = updated
-            it.update()
+            it.update(name="Renamed")
         assert mock_patch.call_args.args[2].attributes is None
 
     def test_update_name_sends_rename(self) -> None:
@@ -204,7 +204,7 @@ class TestIteration:
             "pyado.oop.boards.iteration.raw.patch_classification_node"
         ) as mock_patch:
             mock_patch.return_value = updated
-            it.update()
+            it.update(start_date=date(2024, 1, 1))
         request = mock_patch.call_args.args[2]
         assert request.name is None
 
@@ -444,6 +444,32 @@ class TestAreaDelete:
         assert mock_del.call_args.kwargs["node_type"] == ClassificationNodeUrlType.AREAS
 
 
+class TestDeleteReclassify:
+    def test_iteration_passes_reclassify_id(self) -> None:
+        old = _make_iteration(path="\\TestProject\\Old")
+        target = _make_iteration(path="\\TestProject\\New")
+        with patch(
+            "pyado.oop.boards.iteration.raw.delete_classification_node"
+        ) as mock_del:
+            old.delete(reclassify_to=target)
+        assert mock_del.call_args.kwargs["reclassify_id"] == target.id
+
+    def test_iteration_without_target_passes_none(self) -> None:
+        it = _make_iteration(path="\\TestProject\\Old")
+        with patch(
+            "pyado.oop.boards.iteration.raw.delete_classification_node"
+        ) as mock_del:
+            it.delete()
+        assert mock_del.call_args.kwargs["reclassify_id"] is None
+
+    def test_area_passes_reclassify_id(self) -> None:
+        old = _make_area(path="\\TestProject\\Old")
+        target = _make_area(path="\\TestProject\\New")
+        with patch("pyado.oop.boards.area.raw.delete_classification_node") as mock_del:
+            old.delete(reclassify_to=target)
+        assert mock_del.call_args.kwargs["reclassify_id"] == target.id
+
+
 class TestIterationAddToTeam:
     def _make_iteration_with_id(
         self, identifier: str | None = "aaaaaaaa-0000-0000-0000-000000000001"
@@ -472,3 +498,53 @@ class TestIterationAddToTeam:
         team = Team(_make_project(), _team_info(), _make_service())
         with pytest.raises(ValueError, match="no identifier"):
             it.add_to_team(team)
+
+
+class TestUpdateDatesSemantics:
+    @staticmethod
+    def _sent_body(**kwargs: Any) -> dict[str, Any]:
+        it = _make_iteration(path="\\TestProject\\Sprint 1")
+        with patch(
+            "pyado.oop.boards.iteration.raw.patch_classification_node"
+        ) as mock_patch:
+            mock_patch.return_value = _iteration_node()
+            it.update(**kwargs)
+        request = mock_patch.call_args.args[2]
+        body: dict[str, Any] = request.model_dump(
+            mode="json", by_alias=True, exclude_unset=True
+        )
+        return body
+
+    def test_one_sided_update_resends_the_other_date(self) -> None:
+        # ADO answers TF297000 to a PATCH with only one date (measured).
+        body = self._sent_body(start_date=date(2024, 2, 1))
+        assert body == {
+            "attributes": {
+                "startDate": "2024-02-01T00:00:00Z",
+                "finishDate": "2024-01-14T00:00:00Z",
+            }
+        }
+
+    def test_none_clears_a_date_with_explicit_null(self) -> None:
+        body = self._sent_body(start_date=None, finish_date=None)
+        assert body == {"attributes": {"startDate": None, "finishDate": None}}
+
+    def test_both_dates_and_name(self) -> None:
+        body = self._sent_body(
+            name="S", start_date=date(2024, 1, 1), finish_date=date(2024, 1, 14)
+        )
+        assert body == {
+            "name": "S",
+            "attributes": {
+                "startDate": "2024-01-01T00:00:00Z",
+                "finishDate": "2024-01-14T00:00:00Z",
+            },
+        }
+
+    def test_no_arguments_send_nothing(self) -> None:
+        it = _make_iteration(path="\\TestProject\\Sprint 1")
+        with patch(
+            "pyado.oop.boards.iteration.raw.patch_classification_node"
+        ) as mock_patch:
+            it.update()
+        mock_patch.assert_not_called()

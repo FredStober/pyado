@@ -113,6 +113,7 @@ __all__ = [
     "ReservedNamesPolicy",
     "SearchBranchesPolicy",
     "SecureFile",
+    "SecurityNamespace",
     "ServiceEndpoint",
     "StatusIcon",
     "StatusPolicy",
@@ -138,6 +139,7 @@ from pyado.oop.boards.work_item import WorkItem
 from pyado.oop.boards.work_item_type import WorkItemType
 from pyado.oop.core.process import Process
 from pyado.oop.core.search import OrganizationSearch, ProjectSearch
+from pyado.oop.core.security import SecurityNamespace
 from pyado.oop.organization import Organization
 from pyado.oop.overview.dashboard import Dashboard
 from pyado.oop.overview.wiki import Wiki

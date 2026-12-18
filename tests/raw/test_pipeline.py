@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import requests
@@ -1088,3 +1088,41 @@ class TestPlanTimelines:
         call = mock_req.call_args
         assert call.args[0] == "POST"
         assert call.kwargs["json"] == {"id": str(new_id), "changeId": 0}
+
+
+class TestListingsFollowContinuation:
+    """iter_pipelines / iter_pipeline_runs read every page (live-verified)."""
+
+    @staticmethod
+    def _page(items: list[dict[str, object]], token: str | None) -> MagicMock:
+        response = _make_mock_response({"value": items})
+        response.headers = {"Content-Type": "application/json"}
+        if token:
+            response.headers["x-ms-continuationtoken"] = token
+        return response
+
+    def test_iter_pipelines_reads_all_pages(self, api_call: ApiCall) -> None:
+        item = _make_pipeline_dict(id=1, name="p1")
+        pages = [
+            self._page([item], "app-global"),
+            self._page([{**item, "id": 2, "name": "p2"}], None),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = list(iter_pipelines(api_call))
+        assert [p.name for p in result] == ["p1", "p2"]
+        assert (
+            req.call_args_list[1].kwargs["params"]["continuationToken"] == "app-global"
+        )
+
+    def test_iter_pipeline_runs_stops_at_top(self, api_call: ApiCall) -> None:
+        run = _make_pipeline_run_dict(id=1)
+        pages = [
+            self._page([run, {**run, "id": 2}], "t1"),
+            self._page([{**run, "id": 3}], None),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages):
+            result = list(iter_pipeline_runs(api_call, 3, top=3))
+        assert [r.id for r in result] == [1, 2, 3]
+        pages = [self._page([run, {**run, "id": 2}], "t1")]
+        with patch.object(requests.Session, "request", side_effect=pages):
+            assert len(list(iter_pipeline_runs(api_call, 3, top=1))) == 1

@@ -91,8 +91,9 @@ class Build:
         self,
         project: "Project",
         build_api_call: ApiCall,
-        info: BuildDetails,
+        info: BuildDetails | None,
         service: "AzureDevOpsService",
+        expand: BuildExpand | None = None,
     ) -> None:
         """Construct a Build wrapper.
 
@@ -100,15 +101,18 @@ class Build:
             project: The Project that owns this build.
             build_api_call: Build-level ADO API call (from
                 raw.get_build_api_call).
-            info: Build data as returned from the API.
+            info: Build data as returned from the API, or ``None`` to load it
+                on first access of :attr:`info` (no request is made here).
             service: The AzureDevOpsService that owns this build (used for
                 the object cache).
+            expand: The ``$expand`` value *info* was fetched with; kept so that
+                :meth:`refresh` fetches the same expansion again.
         """
         self._project = project
         self._service = service
         self._api_call = build_api_call
         self._info: BuildDetails | None = info
-        self._expand: BuildExpand | None = None
+        self._expand: BuildExpand | None = expand
 
     # ------------------------------------------------------------------
     # Properties
@@ -333,7 +337,10 @@ class Build:
         (build) an approval belongs to, so this fetches approvals
         across the whole project (scoped by *state*, to stay under
         that endpoint's 250-row cap) and filters to this build's id
-        locally.
+        locally.  The endpoint may keep only a rolling window of recent
+        approvals, so a missing approval does not prove that no gate is
+        waiting; cross-check :meth:`iter_timeline_records` for a checkpoint
+        that is still ``inProgress``.
 
         Args:
             state: Optional status filter (e.g.

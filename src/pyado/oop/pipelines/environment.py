@@ -79,6 +79,15 @@ class Environment:
         return self.info.id
 
     @property
+    def security_token(self) -> str:
+        """Security token of this environment (``Environments/{project}/{id}``).
+
+        Use it with the ``Environment`` security namespace
+        (``org.get_security_namespace("Environment")``).
+        """
+        return raw.make_environment_token(self._project.id, self.id)
+
+    @property
     def name(self) -> str:
         """Environment name (e.g. ``"production"``)."""
         return self.info.name

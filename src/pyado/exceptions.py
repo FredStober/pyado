@@ -10,6 +10,7 @@ __all__ = [
     "AzureDevOpsHttpError",
     "AzureDevOpsNotFoundError",
     "AzureDevOpsRefUpdateError",
+    "AzureDevOpsServerError",
     "AzureDevOpsSessionError",
     "AzureDevOpsThrottledError",
 ]
@@ -61,6 +62,14 @@ class AzureDevOpsConflictError(AzureDevOpsHttpError):
 
 class AzureDevOpsBadRequestError(AzureDevOpsHttpError):
     """HTTP 400 from the Azure DevOps API (malformed or invalid request)."""
+
+
+class AzureDevOpsServerError(AzureDevOpsHttpError):
+    """HTTP 5xx from the Azure DevOps API (server-side failure).
+
+    ``502``, ``503`` and ``504`` are usually transient; idempotent calls
+    (GET, PUT, DELETE) are retried on them automatically.
+    """
 
 
 class AzureDevOpsRefUpdateError(AzureDevOpsError):

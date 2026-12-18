@@ -19,11 +19,12 @@ uv run ty check src/
 # Run a single unit test
 uv run pytest tests/raw/test_work_item.py -k test_get_work_item
 
-# Run all unit tests (coverage enforced at 100%)
+# Run all unit tests (coverage enforced at 100%); the live tests are skipped
 uv run pytest tests/
 
-# Run integration tests (requires test.json — see below)
-uv run pytest tests/integration/
+# Run integration tests (live; some write to the test organisation).
+# Needs test.json — see below — and the --integration flag.
+uv run pytest tests/integration/ --integration --no-cov
 
 # Run all pre-commit hooks in one shot
 uv run prek run -a
@@ -66,10 +67,13 @@ tests/
 Integration tests require a `test.json` file in the repo root with ADO credentials:
 
 ```json
-{"org": "https://dev.azure.com/myorg", "project": "MyProject", "token": "<PAT>"}
+{"org": "myorg", "project": "MyProject", "access_token": "<PAT>"}
 ```
 
-Without `test.json` the integration tests are automatically skipped.
+The integration tests are skipped unless `--integration` is given **and**
+`test.json` exists (it is looked up in the repository root, not the cwd).
+Tests that write clean up after themselves in `finally` blocks and use names
+starting with `pyado-it-`.
 
 Each `tests/integration/raw/` module covers one domain (e.g. `test_pull_request_read.py`,
 `test_wiki.py`).  The `tests/integration/raw/_support.py` module provides shared

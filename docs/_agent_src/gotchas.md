@@ -14,8 +14,8 @@ timeline.
    blanks the secrets you did not set again.
 
 3. **Missing files.**  `Repository.get_file_by_branch` / `get_file_by_commit`
-   return `""` for an absent file instead of raising; `get_file_bytes_by_*`
-   return `None`.  Use `check_file_exists_by_*` to test for presence.
+   and `get_file_bytes_by_*` return `None` for an absent file (or branch)
+   instead of raising; an existing empty file is `""` / `b""`.  Use `check_file_exists_by_*` to test for presence.
 
 4. **Other hosts.**  The profile API lives on `app.vssps.visualstudio.com`; get
    its call with `raw.get_profile_api_call(session)`.  Releases (`vsrm`), the

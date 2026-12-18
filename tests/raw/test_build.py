@@ -29,6 +29,7 @@ from pyado.raw import (
     get_build_log,
     iter_build_artifacts,
     iter_build_logs,
+    iter_build_stage_timeline_records,
     iter_build_tags,
     iter_builds,
     iter_pipeline_definitions,
@@ -1403,3 +1404,60 @@ class TestGetBuildArtifactBytes:
             pytest.raises(AzureDevOpsHttpError),
         ):
             get_build_artifact_bytes(api_call, artifact)
+
+
+class TestIterBuildsPaging:
+    """iter_builds follows the continuation header (live-verified shape)."""
+
+    @staticmethod
+    def _page(builds: list[dict[str, Any]], token: str | None) -> Any:
+        response = _make_mock_response({"value": builds})
+        response.headers = {"Content-Type": "application/json"}
+        if token:
+            response.headers["x-ms-continuationtoken"] = token
+        return response
+
+    def test_reads_every_page(self, api_call: ApiCall) -> None:
+        pages = [
+            self._page([make_build_details_dict(id=1)], "2026-12-18T02:19:12Z"),
+            self._page([make_build_details_dict(id=2)], None),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = list(iter_builds(api_call))
+        assert [b.id for b in result] == [1, 2]
+        params = req.call_args_list[1].kwargs["params"]
+        assert params["continuationToken"] == "2026-12-18T02:19:12Z"
+
+    def test_top_limits_the_total_across_pages(self, api_call: ApiCall) -> None:
+        pages = [
+            self._page([make_build_details_dict(id=1)], "t"),
+            self._page(
+                [make_build_details_dict(id=2), make_build_details_dict(id=3)], "t2"
+            ),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages):
+            result = list(
+                iter_builds(api_call, search_criteria=BuildSearchCriteria(top=2))
+            )
+        assert [b.id for b in result] == [1, 2]
+
+
+class TestStageTimeline:
+    """iter_build_stage_timeline_records (7.2-preview, measured HTTP 200)."""
+
+    def test_requests_the_stage_route_with_the_preview_version(
+        self, api_call: ApiCall
+    ) -> None:
+        record = make_build_record_dict(type="Stage", name="Deploy")
+        mock_response = _make_mock_response({"id": str(uuid4()), "records": [record]})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            result = list(
+                iter_build_stage_timeline_records(api_call, uuid4(), "Deploy Stage")
+            )
+        url = mock_req.call_args.kwargs["url"]
+        assert "/Timeline/" in url
+        assert url.endswith("/stages/Deploy%20Stage") or "/stages/Deploy%20Stage" in url
+        assert mock_req.call_args.kwargs["params"]["api-version"] == "7.2-preview.1"
+        assert [r.name for r in result] == ["Deploy"]

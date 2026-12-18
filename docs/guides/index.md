@@ -24,6 +24,7 @@ section follows.
 | Customise work process templates | [Process templates](process-templates.md) |
 | Use test plans, classic releases or the audit log | [Test plans, releases, audit](test-plans-and-releases.md) |
 | Call any endpoint directly | [The raw layer](raw-layer.md) |
+| Understand paging, retries, sessions and errors | [Sessions, paging, retries and errors](sessions-paging-and-errors.md) |
 
 ```{toctree}
 ---
@@ -50,4 +51,5 @@ security-and-identity
 process-templates
 test-plans-and-releases
 raw-layer
+sessions-paging-and-errors
 ```

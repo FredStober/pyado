@@ -140,7 +140,10 @@ def _pr_created(pr_id: int = 42) -> PullRequestResponse:
     return PullRequestResponse.model_validate(
         {
             "pullRequestId": pr_id,
-            "repository": {"id": str(REPO_ID)},
+            "repository": {
+                "id": str(REPO_ID),
+                "project": {"id": str(PROJECT_ID), "name": "TestProject"},
+            },
             "status": "active",
             "url": f"https://dev.azure.com/testorg/TestProject/_git/myrepo/pullrequests/{pr_id}",
             "title": "Test PR",

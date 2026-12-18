@@ -6,19 +6,22 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID
 
+import pytest
 import requests
 
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.raw import (
     AccessLevel,
     GraphGroup,
     GraphMembership,
     GraphUser,
-    IdentityInfo,
+    IdentityMembership,
     UserEntitlement,
     UserEntitlementCreateRequest,
     delete_graph_membership,
     get_graph_user,
     get_identities,
+    get_identities_by_ids,
     get_session,
     get_vssps_api_call,
     iter_graph_groups,
@@ -32,6 +35,8 @@ from pyado.raw import (
     patch_user_entitlement,
     post_user_entitlement,
     put_graph_membership,
+    query_graph_groups,
+    query_graph_users,
 )
 from pyado.raw._core import ApiCall
 from pyado.raw.core.identity import (
@@ -109,51 +114,93 @@ class TestGetVsspsApiCall:
 
 
 class TestGetIdentities:
-    """Tests for get_identities."""
+    """Tests for get_identities (answers are positional, ``null`` = unresolved)."""
 
     @staticmethod
-    def test_returns_identity_list() -> None:
-        """Returns a list of IdentityInfo objects."""
-        vssps_call = get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
-        response_data = {
-            "value": [_make_identity_dict(), _make_identity_dict("id-002")]
-        }
-        mock_response = _make_mock_response(response_data)
-        with patch.object(requests.Session, "request", return_value=mock_response):
-            result = get_identities(vssps_call, ["aad.desc", "aad.desc2"])
-        assert len(result) == 2
-        assert all(isinstance(item, IdentityInfo) for item in result)
+    def _call() -> ApiCall:
+        return get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
 
-    @staticmethod
-    def test_filters_none_identity_values() -> None:
-        """None entries in the value list are excluded from the returned list."""
-        vssps_call = get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
+    def test_keys_result_by_requested_descriptor(self) -> None:
+        """Entries are paired with the request by position, not by order of keys."""
         response_data = {
+            "count": 2,
             "value": [
                 _make_identity_dict("id-001"),
-                None,
                 _make_identity_dict("id-002"),
-            ]
+            ],
         }
         mock_response = _make_mock_response(response_data)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = get_identities(vssps_call, ["aad.desc1", "aad.desc2", "aad.desc3"])
-        assert len(result) == 2
-        assert all(isinstance(item, IdentityInfo) for item in result)
+            result = get_identities(self._call(), ["aadgp.a", "vssgp.b"])
+        assert list(result) == ["aadgp.a", "vssgp.b"]
+        assert result["aadgp.a"].id == "id-001"
+        assert result["vssgp.b"].id == "id-002"
 
-    @staticmethod
-    def test_descriptors_joined_in_params() -> None:
-        """Descriptor list is joined with commas in the query parameters."""
-        vssps_call = get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
-        response_data = {"value": [_make_identity_dict()]}
+    def test_unresolved_descriptor_is_omitted_not_shifted(self) -> None:
+        """A null in the middle must not shift later identities."""
+        response_data = {
+            "count": 3,
+            "value": [_make_identity_dict("id-001"), None, _make_identity_dict("id-3")],
+        }
         mock_response = _make_mock_response(response_data)
+        with patch.object(requests.Session, "request", return_value=mock_response):
+            result = get_identities(self._call(), ["d1", "bogus", "d3"])
+        assert set(result) == {"d1", "d3"}
+        assert result["d3"].id == "id-3"
+
+    def test_strict_raises_for_unresolved(self) -> None:
+        mock_response = _make_mock_response({"value": [None]})
+        with (
+            patch.object(requests.Session, "request", return_value=mock_response),
+            pytest.raises(AzureDevOpsNotFoundError, match="bogus"),
+        ):
+            get_identities(self._call(), ["bogus"], strict=True)
+
+    def test_strict_passes_when_all_resolved(self) -> None:
+        mock_response = _make_mock_response({"value": [_make_identity_dict()]})
+        with patch.object(requests.Session, "request", return_value=mock_response):
+            result = get_identities(self._call(), ["d1"], strict=True)
+        assert list(result) == ["d1"]
+
+    def test_uses_subject_descriptors_query_parameter(self) -> None:
+        """``descriptors=`` with subject descriptors yields only nulls on ADO."""
+        mock_response = _make_mock_response({"value": [_make_identity_dict()]})
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            get_identities(vssps_call, ["desc-a", "desc-b"])
+            get_identities(self._call(), ["desc-a", "desc-b"])
         params = mock_req.call_args[1]["params"]
-        assert "desc-a" in params.get("descriptors", "")
-        assert "desc-b" in params.get("descriptors", "")
+        assert params["subjectDescriptors"] == "desc-a,desc-b"
+        assert "descriptors" not in params
+
+    def test_long_lists_are_split_into_several_requests(self) -> None:
+        descriptors = [f"aad.{i:04d}" + "x" * 90 for i in range(200)]
+        mock_response = _make_mock_response({"value": [_make_identity_dict()]})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            get_identities(self._call(), descriptors)
+        assert mock_req.call_count > 1
+        sent = [
+            d
+            for call in mock_req.call_args_list
+            for d in call[1]["params"]["subjectDescriptors"].split(",")
+        ]
+        assert sent == descriptors
+
+    def test_membership_fields_are_parsed(self) -> None:
+        data = {
+            **_make_identity_dict(),
+            "descriptor": "Microsoft.TeamFoundation.Identity;S-1-9-1",
+            "members": ["m1"],
+            "memberOf": ["g1"],
+        }
+        mock_response = _make_mock_response({"value": [data]})
+        with patch.object(requests.Session, "request", return_value=mock_response):
+            result = get_identities(self._call(), ["d1"])
+        assert result["d1"].members == ["m1"]
+        assert result["d1"].member_of == ["g1"]
+        assert result["d1"].descriptor == "Microsoft.TeamFoundation.Identity;S-1-9-1"
 
 
 class TestIterGraphGroups:
@@ -596,3 +643,151 @@ class TestListPersonalAccessTokens:
         with patch.object(requests.Session, "request", return_value=response):
             result = list_personal_access_tokens(call, "aad.xyz")
         assert [t.display_name for t in result] == ["ci"]
+
+
+class TestUserEntitlementHost:
+    """Entitlements live on ``vsaex``; the vssps path answers 404 (measured)."""
+
+    @staticmethod
+    def _call() -> ApiCall:
+        return get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
+
+    def test_list_uses_vsaex_host_and_userentitlements_path(self) -> None:
+        mock_response = _make_mock_response({"members": [], "totalCount": 0})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            list(iter_user_entitlements(self._call()))
+        url = mock_req.call_args.kwargs["url"].split("?")[0]
+        assert url == "https://vsaex.dev.azure.com/myorg/_apis/userentitlements"
+        assert mock_req.call_args.kwargs["params"]["api-version"] == "7.1-preview.3"
+
+    def test_list_follows_the_body_continuation_token(self) -> None:
+        first = _make_mock_response(
+            {"members": [_make_user_entitlement_dict()], "continuationToken": "c1"}
+        )
+        second = _make_mock_response(
+            {
+                "members": [
+                    _make_user_entitlement_dict("bbbbbbbb-cccc-dddd-eeee-ffffffffffff")
+                ],
+                "continuationToken": None,
+            }
+        )
+        with patch.object(
+            requests.Session, "request", side_effect=[first, second]
+        ) as mock_req:
+            result = list(iter_user_entitlements(self._call()))
+        assert len(result) == 2
+        assert mock_req.call_args_list[1].kwargs["params"]["continuationToken"] == "c1"
+
+    def test_graph_users_and_groups_follow_continuation_header(self) -> None:
+        for iterator, key in [
+            (iter_graph_users, "users"),
+            (iter_graph_groups, "groups"),
+        ]:
+            first = _make_mock_response({"value": []})
+            first.headers = {
+                "Content-Type": "application/json",
+                "x-ms-continuationtoken": "g2",
+            }
+            second = _make_mock_response({"value": []})
+            second.headers = {"Content-Type": "application/json"}
+            with patch.object(
+                requests.Session, "request", side_effect=[first, second]
+            ) as mock_req:
+                list(iterator(self._call()))
+            assert key in mock_req.call_args_list[0].kwargs["url"]
+            params = mock_req.call_args_list[1].kwargs["params"]
+            assert params["continuationToken"] == "g2"
+
+
+class TestIdentitiesByIds:
+    @staticmethod
+    def _call() -> ApiCall:
+        return get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
+
+    def test_keys_by_identity_id_and_sends_membership_mode(self) -> None:
+        group = {
+            **_make_identity_dict("g1"),
+            "members": ["Microsoft.TeamFoundation.Identity;S-1-9-1"],
+            "memberOf": [],
+        }
+        mock_response = _make_mock_response({"value": [group, None]})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            result = get_identities_by_ids(
+                self._call(),
+                ["g1", "unknown"],
+                query_membership=IdentityMembership.DIRECT,
+            )
+        params = mock_req.call_args.kwargs["params"]
+        assert params["identityIds"] == "g1,unknown"
+        assert params["queryMembership"] == "Direct"
+        assert list(result) == ["g1"]
+        assert result["g1"].members == ["Microsoft.TeamFoundation.Identity;S-1-9-1"]
+
+    def test_default_membership_is_none(self) -> None:
+        mock_response = _make_mock_response({"value": []})
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            assert get_identities_by_ids(self._call(), ["x"]) == {}
+        assert mock_req.call_args.kwargs["params"]["queryMembership"] == "None"
+
+
+class TestSubjectQuery:
+    @staticmethod
+    def _call() -> ApiCall:
+        return get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
+
+    def test_users_query_sends_kind_and_parses_live_shape(self) -> None:
+        # Shape captured from a live organisation (anonymised).
+        payload = {
+            "count": 1,
+            "value": [
+                {
+                    "subjectKind": "user",
+                    "metaType": "member",
+                    "directoryAlias": "x1",
+                    "domain": "d",
+                    "principalName": "x1@example.com",
+                    "mailAddress": "x1@example.com",
+                    "origin": "aad",
+                    "originId": "o1",
+                    "displayName": "Fred",
+                    "descriptor": "aad.abc",
+                }
+            ],
+        }
+        mock_response = _make_mock_response(payload)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            result = query_graph_users(self._call(), "Fred")
+        assert mock_req.call_args.args[0] == "POST"
+        assert mock_req.call_args.kwargs["json"] == {
+            "query": "Fred",
+            "subjectKind": ["User"],
+        }
+        assert result[0].descriptor == "aad.abc"
+
+    def test_groups_query(self) -> None:
+        payload = {
+            "value": [
+                {
+                    "subjectKind": "group",
+                    "principalName": "[P]\\Readers",
+                    "displayName": "Readers",
+                    "descriptor": "vssgp.x",
+                }
+            ]
+        }
+        mock_response = _make_mock_response(payload)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            result = query_graph_groups(self._call(), "Readers")
+        assert mock_req.call_args.kwargs["json"]["subjectKind"] == ["Group"]
+        assert result[0].display_name == "Readers"

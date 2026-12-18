@@ -16,8 +16,10 @@ from pyado.raw.core.security import (
     get_identities_by_descriptor,
     get_identities_by_subject_descriptor,
     get_namespace_acl,
+    get_namespace_acl_info,
     get_namespace_actions,
     get_namespace_names,
+    iter_security_namespaces,
     make_build_token,
     make_classification_node_token,
     make_environment_token,
@@ -231,6 +233,59 @@ class TestGetNamespaceAcl:
         assert result == []
 
 
+class TestGetNamespaceAclInfo:
+    @staticmethod
+    def test_exposes_inherit_flag_and_extended_info(api_call: ApiCall) -> None:
+        # Shape captured from a live organisation (git namespace, project token).
+        payload: dict[str, Any] = {
+            "value": [
+                {
+                    "inheritPermissions": False,
+                    "token": _TOKEN,
+                    "acesDictionary": {
+                        _DESCRIPTOR: {
+                            "descriptor": _DESCRIPTOR,
+                            "allow": 2,
+                            "deny": 0,
+                            "extendedInfo": {"effectiveAllow": 2},
+                        }
+                    },
+                    "includeExtendedInfo": True,
+                }
+            ]
+        }
+        mock_resp = _make_mock_response(payload)
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            result = get_namespace_acl_info(
+                api_call, _NS_ID, _TOKEN, include_extended_info=True
+            )
+        assert mock_req.call_args.kwargs["params"]["includeExtendedInfo"] == "true"
+        assert result is not None
+        assert result.inherit_permissions is False
+        assert result.token == _TOKEN
+        assert result.aces[0].extended_info is not None
+        assert result.aces[0].extended_info.effective_allow == 2
+
+    @staticmethod
+    def test_returns_none_without_acl(api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response({"value": []})
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            assert get_namespace_acl_info(api_call, _NS_ID, _TOKEN) is None
+
+    @staticmethod
+    def test_inherit_defaults_to_true(api_call: ApiCall) -> None:
+        payload: dict[str, Any] = {"value": [{"acesDictionary": {}}]}
+        mock_resp = _make_mock_response(payload)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            result = get_namespace_acl_info(api_call, _NS_ID, _TOKEN)
+        assert result is not None
+        assert result.inherit_permissions is True
+        assert result.token == _TOKEN
+        assert result.aces == []
+
+
 class TestPostNamespaceAcl:
     @staticmethod
     def test_sends_two_requests_when_aces_present(api_call: ApiCall) -> None:
@@ -295,3 +350,74 @@ class TestTokenBuilders:
 
     def test_parse_classification_node_token_other(self) -> None:
         assert parse_classification_node_token("repoV2/p/r") is None
+
+
+class TestIdentityBatching:
+    @staticmethod
+    def test_subject_descriptor_lookup_is_split_for_long_lists(
+        api_call: ApiCall,
+    ) -> None:
+        subjects = [f"aad.{i:04d}" + "y" * 90 for i in range(200)]
+        mock_resp = _make_mock_response({"value": []})
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            get_identities_by_subject_descriptor(api_call, subjects)
+        assert mock_req.call_count > 1
+        for call in mock_req.call_args_list:
+            assert len(call.kwargs["params"]["subjectDescriptors"]) <= 6000
+
+    @staticmethod
+    def test_storage_key_lookup_is_split_for_long_lists(api_call: ApiCall) -> None:
+        keys = [
+            f"Microsoft.TeamFoundation.Identity;S-1-9-{i}" + "z" * 80
+            for i in range(200)
+        ]
+        mock_resp = _make_mock_response({"value": []})
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            get_identities_by_descriptor(api_call, keys)
+        assert mock_req.call_count > 1
+
+
+class TestIterSecurityNamespaces:
+    @staticmethod
+    def test_parses_live_shape(api_call: ApiCall) -> None:
+        # Captured from a live organisation: 63 namespaces, extra fields ignored.
+        payload: dict[str, Any] = {
+            "count": 1,
+            "value": [
+                {
+                    "namespaceId": _NS_ID,
+                    "name": "Git Repositories",
+                    "displayName": "Git Repositories",
+                    "separatorValue": "/",
+                    "elementLength": -1,
+                    "writePermission": 8192,
+                    "readPermission": 2,
+                    "dataspaceCategory": "Git",
+                    "actions": [
+                        {
+                            "bit": 1,
+                            "name": "Administer",
+                            "displayName": "Administer",
+                            "namespaceId": "0" * 8,
+                        }
+                    ],
+                    "isRemotable": True,
+                }
+            ],
+        }
+        mock_resp = _make_mock_response(payload)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            result = list(iter_security_namespaces(api_call))
+        assert result[0].name == "Git Repositories"
+        assert result[0].read_permission == 2
+        assert result[0].actions[0].bit == 1
+
+    @staticmethod
+    def test_empty_response(api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response(None)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            assert list(iter_security_namespaces(api_call)) == []

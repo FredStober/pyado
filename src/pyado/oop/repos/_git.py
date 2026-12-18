@@ -176,7 +176,7 @@ def get_file_content_at_commit(
     repository_api_call: ApiCall,
     path: str,
     commit_sha: CommitId,
-) -> str:
+) -> str | None:
     """Return the raw text content of a file at a specific commit.
 
     Args:
@@ -185,19 +185,19 @@ def get_file_content_at_commit(
         commit_sha: Commit SHA to resolve the file at.
 
     Returns:
-        File content as a UTF-8 string, or ``""`` if the file is not found.
+        File content as a UTF-8 string, or ``None`` if the file is not found.
     """
     raw = get_repository_item_bytes(
         repository_api_call, path, commit_sha, VersionDescriptorType.COMMIT
     )
-    return raw.decode("utf-8") if raw else ""
+    return raw.decode("utf-8") if raw is not None else None
 
 
 def get_file_content_at_branch(
     repository_api_call: ApiCall,
     path: str,
     branch_name: BranchName,
-) -> str:
+) -> str | None:
     """Return the raw text content of a file from the tip of a branch.
 
     Args:
@@ -206,13 +206,13 @@ def get_file_content_at_branch(
         branch_name: Short branch name (e.g. ``"main"``).
 
     Returns:
-        File content as a UTF-8 string, or ``""`` if the file is not found.
+        File content as a UTF-8 string, or ``None`` if the file is not found.
     """
     short_name = branch_name.removeprefix("refs/heads/")
     raw = get_repository_item_bytes(
         repository_api_call, path, short_name, VersionDescriptorType.BRANCH
     )
-    return raw.decode("utf-8") if raw else ""
+    return raw.decode("utf-8") if raw is not None else None
 
 
 def iter_commit_diff(

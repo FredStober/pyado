@@ -12,6 +12,7 @@ from pydantic.networks import AnyUrl
 
 from pyado.raw import (
     ApiCall,
+    GitAsyncOperationSource,
     GitChangeFlag,
     GitCherryPickRequest,
     GitCherryPickResponse,
@@ -47,11 +48,13 @@ from pyado.raw import (
     get_git_merge,
     get_git_revert,
     get_pull_request_api_call,
+    get_pull_request_by_id,
     get_pull_request_details,
     get_pull_request_iteration_changes,
     get_pull_request_reviewers,
     get_pull_request_thread,
     iter_pull_request_commits,
+    iter_pull_request_iteration_changes,
     iter_pull_request_iterations,
     iter_pull_request_statuses,
     iter_pull_request_threads,
@@ -554,6 +557,105 @@ class TestGetPrDetails:
         assert isinstance(result, PullRequestResponse)
         assert result.pr_id == 77
         assert result.title == "Fix bug"
+
+
+class TestGetPullRequestById:
+    """Tests for get_pull_request_by_id."""
+
+    @staticmethod
+    def test_requests_project_scoped_id_url(api_call: ApiCall) -> None:
+        """Calls git/pullrequests/{id} and parses the repository project."""
+        pr_data = {
+            "pullRequestId": 4402,
+            "repository": {
+                "id": str(uuid4()),
+                "project": {"id": str(uuid4()), "name": "ICS"},
+            },
+            "status": "active",
+            "url": "https://dev.azure.com/org/proj/_apis/git/pullRequests/4402",
+            "title": "T",
+            "sourceRefName": "refs/heads/a",
+            "targetRefName": "refs/heads/main",
+        }
+        mock_response = _make_mock_response(pr_data)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as req:
+            result = get_pull_request_by_id(api_call, 4402)
+        assert (
+            req.call_args.kwargs["url"].split("?")[0].endswith("/git/pullrequests/4402")
+        )
+        assert result.pr_id == 4402
+        assert result.repository.project is not None
+        assert result.repository.project.name == "ICS"
+
+
+class TestIterationChangePaging:
+    """Tests for iter_pull_request_iteration_changes (``nextSkip`` paging)."""
+
+    @staticmethod
+    def _entry(n: int) -> dict[str, Any]:
+        # Shape captured from a live organisation.
+        return {
+            "changeTrackingId": n,
+            "changeId": n,
+            "item": {
+                "objectId": "0370D3EB",
+                "originalObjectId": "272B8041",
+                "path": f"/src/f{n}.py",
+                "isFolder": n == 0,
+            },
+            "originalPath": "/old.py" if n == 1 else None,
+            "changeType": "edit",
+        }
+
+    def test_follows_next_skip_until_exhausted(self, api_call: ApiCall) -> None:
+        pages = [
+            _make_mock_response(
+                {"changeEntries": [self._entry(0), self._entry(1)], "nextSkip": 2}
+            ),
+            _make_mock_response({"changeEntries": [self._entry(2)]}),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = list(iter_pull_request_iteration_changes(api_call, 3, page_size=2))
+        assert [c.item.path for c in result] == [
+            "/src/f0.py",
+            "/src/f1.py",
+            "/src/f2.py",
+        ]
+        assert result[0].item.is_folder is True
+        assert result[1].original_path == "/old.py"
+        assert result[0].item.object_id == "0370D3EB"
+        assert req.call_args_list[0].kwargs["params"]["$skip"] == 0
+        assert req.call_args_list[1].kwargs["params"]["$skip"] == 2
+        assert req.call_args_list[1].kwargs["params"]["$top"] == 2
+
+    def test_stops_when_next_skip_does_not_advance(self, api_call: ApiCall) -> None:
+        stuck = _make_mock_response({"changeEntries": [], "nextSkip": 0})
+        with patch.object(requests.Session, "request", return_value=stuck) as req:
+            assert list(iter_pull_request_iteration_changes(api_call, 1)) == []
+        assert req.call_count == 1
+
+    def test_get_returns_all_pages(self, api_call: ApiCall) -> None:
+        pages = [
+            _make_mock_response({"changeEntries": [self._entry(1)], "nextSkip": 1}),
+            _make_mock_response({"changeEntries": [self._entry(2)]}),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages):
+            assert len(get_pull_request_iteration_changes(api_call, 1)) == 2
+
+    def test_iteration_record_exposes_common_ref_commit(self) -> None:
+        record = PullRequestIterationRecord.model_validate(
+            {
+                "id": 1,
+                "description": "push",
+                "reason": "push",
+                "hasMoreCommits": False,
+                "commonRefCommit": {"commitId": "ab" * 20},
+            }
+        )
+        assert record.common_ref_commit is not None
+        assert record.reason == "push"
 
 
 class TestGetPullRequestIterationChanges:
@@ -1287,26 +1389,46 @@ class TestGetGitMerge:
         assert "2" in url
 
 
+_SOURCE = {"commitList": [{"commitId": "ab" * 20}]}
+_PARAMS = {
+    "generatedRefName": "refs/heads/cherry-pick-branch",
+    "ontoRefName": "refs/heads/main",
+    "source": _SOURCE,
+}
+
+# Shapes measured against a live organisation (cherryPicks / reverts).
 _GIT_CHERRY_PICK_QUEUED_RESPONSE = {
     "cherryPickId": 10,
     "status": "queued",
-    "onto": "refs/heads/main",
-    "cherryPickRef": "refs/heads/cherry-pick-branch",
+    "parameters": _PARAMS,
+    "detailedStatus": {"progress": 0.0},
 }
 
 _GIT_CHERRY_PICK_COMPLETED_RESPONSE = {
     "cherryPickId": 11,
     "status": "completed",
-    "onto": "refs/heads/main",
-    "cherryPickRef": "refs/heads/cherry-pick-branch",
+    "parameters": _PARAMS,
+    "detailedStatus": {"currentCommitId": "abababab", "progress": 1.0},
 }
 
-_GIT_CHERRY_PICK_CONFLICTS_RESPONSE = {
+_GIT_CHERRY_PICK_FAILED_RESPONSE = {
     "cherryPickId": 12,
-    "status": "conflicts",
-    "onto": "refs/heads/main",
-    "cherryPickRef": "refs/heads/cherry-pick-branch",
+    "status": "failed",
+    "parameters": _PARAMS,
+    "detailedStatus": {
+        "conflict": True,
+        "failureMessage": "conflict in a.txt",
+        "timedout": False,
+    },
 }
+
+
+def _cherry_request() -> GitCherryPickRequest:
+    return GitCherryPickRequest(
+        generated_ref_name="refs/heads/cherry-pick-branch",
+        onto_ref_name="refs/heads/main",
+        source=GitAsyncOperationSource.from_commits(["ab" * 20]),
+    )
 
 
 class TestPostGitCherryPick:
@@ -1317,16 +1439,12 @@ class TestPostGitCherryPick:
         """Returns a GitCherryPickResponse parsed from the API response."""
         mock_response = _make_mock_response(_GIT_CHERRY_PICK_QUEUED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_cherry_pick(
-                api_call,
-                GitCherryPickRequest(
-                    onto="refs/heads/main",
-                    cherry_pick_ref="refs/heads/cherry-pick-branch",
-                ),
-            )
+            result = post_git_cherry_pick(api_call, _cherry_request())
         assert isinstance(result, GitCherryPickResponse)
         assert result.status == GitCherryPickStatus.QUEUED
         assert result.cherry_pick_id == 10
+        assert result.parameters is not None
+        assert result.parameters.onto_ref_name == "refs/heads/main"
 
     @staticmethod
     def test_sends_post_to_cherry_picks_endpoint(api_call: ApiCall) -> None:
@@ -1335,62 +1453,55 @@ class TestPostGitCherryPick:
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            post_git_cherry_pick(
-                api_call,
-                GitCherryPickRequest(
-                    onto="refs/heads/main",
-                    cherry_pick_ref="refs/heads/cherry-pick-branch",
-                ),
-            )
+            post_git_cherry_pick(api_call, _cherry_request())
         assert mock_req.call_args.args[0] == "POST"
-        url = mock_req.call_args.kwargs.get("url", "")
-        assert "cherryPicks" in url
+        assert "cherryPicks" in mock_req.call_args.kwargs.get("url", "")
 
     @staticmethod
-    def test_payload_contains_onto_and_cherry_pick_ref(api_call: ApiCall) -> None:
-        """Request body contains the onto branch and cherryPickRef fields."""
+    def test_payload_is_the_documented_body(api_call: ApiCall) -> None:
+        """Body: generatedRefName, ontoRefName and source.commitList."""
         mock_response = _make_mock_response(_GIT_CHERRY_PICK_QUEUED_RESPONSE)
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            post_git_cherry_pick(
-                api_call,
-                GitCherryPickRequest(
-                    onto="refs/heads/main",
-                    cherry_pick_ref="refs/heads/cherry-pick-branch",
-                ),
-            )
-        sent_json = mock_req.call_args.kwargs.get("json") or {}
-        assert sent_json["onto"] == "refs/heads/main"
-        assert sent_json["cherryPickRef"] == "refs/heads/cherry-pick-branch"
+            post_git_cherry_pick(api_call, _cherry_request())
+        assert mock_req.call_args.kwargs["json"] == _PARAMS
+
+    @staticmethod
+    def test_pull_request_source(api_call: ApiCall) -> None:
+        """A pull request id can be the source instead of commits."""
+        mock_response = _make_mock_response(_GIT_CHERRY_PICK_QUEUED_RESPONSE)
+        request = GitCherryPickRequest(
+            generated_ref_name="refs/heads/x",
+            onto_ref_name="refs/heads/main",
+            source=GitAsyncOperationSource(pull_request_id=7),
+        )
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            post_git_cherry_pick(api_call, request)
+        assert mock_req.call_args.kwargs["json"]["source"] == {"pullRequestId": 7}
 
     @staticmethod
     def test_completed_response_parsed(api_call: ApiCall) -> None:
         """Completed response is parsed without error."""
         mock_response = _make_mock_response(_GIT_CHERRY_PICK_COMPLETED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_cherry_pick(
-                api_call,
-                GitCherryPickRequest(
-                    onto="refs/heads/main",
-                    cherry_pick_ref="refs/heads/cherry-pick-branch",
-                ),
-            )
+            result = post_git_cherry_pick(api_call, _cherry_request())
         assert result.status == GitCherryPickStatus.COMPLETED
+        assert result.detailed_status is not None
+        assert result.detailed_status.progress == pytest.approx(1.0)
 
     @staticmethod
-    def test_conflicts_response_parsed(api_call: ApiCall) -> None:
-        """Conflicts response is parsed without error."""
-        mock_response = _make_mock_response(_GIT_CHERRY_PICK_CONFLICTS_RESPONSE)
+    def test_conflict_is_reported_as_failed_with_detail(api_call: ApiCall) -> None:
+        """There is no ``conflicts`` status: a conflict is ``failed`` + detail."""
+        mock_response = _make_mock_response(_GIT_CHERRY_PICK_FAILED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_cherry_pick(
-                api_call,
-                GitCherryPickRequest(
-                    onto="refs/heads/main",
-                    cherry_pick_ref="refs/heads/cherry-pick-branch",
-                ),
-            )
-        assert result.status == GitCherryPickStatus.CONFLICTS
+            result = post_git_cherry_pick(api_call, _cherry_request())
+        assert result.status == GitCherryPickStatus.FAILED
+        assert result.detailed_status is not None
+        assert result.detailed_status.conflict is True
+        assert result.detailed_status.failure_message == "conflict in a.txt"
 
 
 class TestGetGitCherryPick:
@@ -1420,110 +1531,114 @@ class TestGetGitCherryPick:
         assert "11" in url
 
 
+# Shapes measured against a live organisation (reverts / reverts).
+_REVERT_PARAMS = {**_PARAMS, "generatedRefName": "refs/heads/revert-branch"}
+
 _GIT_REVERT_QUEUED_RESPONSE = {
     "revertId": 20,
     "status": "queued",
-    "onto": "refs/heads/main",
-    "revertRef": "refs/heads/revert-branch",
+    "parameters": _REVERT_PARAMS,
+    "detailedStatus": {"progress": 0.0},
 }
 
 _GIT_REVERT_COMPLETED_RESPONSE = {
     "revertId": 21,
     "status": "completed",
-    "onto": "refs/heads/main",
-    "revertRef": "refs/heads/revert-branch",
+    "parameters": _REVERT_PARAMS,
+    "detailedStatus": {"currentCommitId": "abababab", "progress": 1.0},
 }
 
-_GIT_REVERT_CONFLICTS_RESPONSE = {
+_GIT_REVERT_FAILED_RESPONSE = {
     "revertId": 22,
-    "status": "conflicts",
-    "onto": "refs/heads/main",
-    "revertRef": "refs/heads/revert-branch",
+    "status": "failed",
+    "parameters": _REVERT_PARAMS,
+    "detailedStatus": {
+        "conflict": True,
+        "failureMessage": "conflict in a.txt",
+        "timedout": False,
+    },
 }
+
+
+def _revert_request() -> GitRevertRequest:
+    return GitRevertRequest(
+        generated_ref_name="refs/heads/revert-branch",
+        onto_ref_name="refs/heads/main",
+        source=GitAsyncOperationSource.from_commits(["ab" * 20]),
+    )
 
 
 class TestPostGitRevert:
     """Tests for post_git_revert."""
 
     @staticmethod
-    def test_returns_git_revert_response(api_call: ApiCall) -> None:
+    def test_returns_git_revert_pick_response(api_call: ApiCall) -> None:
         """Returns a GitRevertResponse parsed from the API response."""
         mock_response = _make_mock_response(_GIT_REVERT_QUEUED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_revert(
-                api_call,
-                GitRevertRequest(
-                    onto="refs/heads/main",
-                    revert_ref="refs/heads/revert-branch",
-                ),
-            )
+            result = post_git_revert(api_call, _revert_request())
         assert isinstance(result, GitRevertResponse)
         assert result.status == GitRevertStatus.QUEUED
         assert result.revert_id == 20
+        assert result.parameters is not None
+        assert result.parameters.onto_ref_name == "refs/heads/main"
 
     @staticmethod
-    def test_sends_post_to_reverts_endpoint(api_call: ApiCall) -> None:
+    def test_sends_post_to_revert_picks_endpoint(api_call: ApiCall) -> None:
         """Sends a POST request to the reverts endpoint."""
         mock_response = _make_mock_response(_GIT_REVERT_QUEUED_RESPONSE)
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            post_git_revert(
-                api_call,
-                GitRevertRequest(
-                    onto="refs/heads/main",
-                    revert_ref="refs/heads/revert-branch",
-                ),
-            )
+            post_git_revert(api_call, _revert_request())
         assert mock_req.call_args.args[0] == "POST"
-        url = mock_req.call_args.kwargs.get("url", "")
-        assert "reverts" in url
+        assert "reverts" in mock_req.call_args.kwargs.get("url", "")
 
     @staticmethod
-    def test_payload_contains_onto_and_revert_ref(api_call: ApiCall) -> None:
-        """Request body contains the onto branch and revertRef fields."""
+    def test_payload_is_the_documented_body(api_call: ApiCall) -> None:
+        """Body: generatedRefName, ontoRefName and source.commitList."""
         mock_response = _make_mock_response(_GIT_REVERT_QUEUED_RESPONSE)
         with patch.object(
             requests.Session, "request", return_value=mock_response
         ) as mock_req:
-            post_git_revert(
-                api_call,
-                GitRevertRequest(
-                    onto="refs/heads/main",
-                    revert_ref="refs/heads/revert-branch",
-                ),
-            )
-        sent_json = mock_req.call_args.kwargs.get("json") or {}
-        assert sent_json["onto"] == "refs/heads/main"
-        assert sent_json["revertRef"] == "refs/heads/revert-branch"
+            post_git_revert(api_call, _revert_request())
+        assert mock_req.call_args.kwargs["json"] == _REVERT_PARAMS
+
+    @staticmethod
+    def test_pull_request_source(api_call: ApiCall) -> None:
+        """A pull request id can be the source instead of commits."""
+        mock_response = _make_mock_response(_GIT_REVERT_QUEUED_RESPONSE)
+        request = GitRevertRequest(
+            generated_ref_name="refs/heads/x",
+            onto_ref_name="refs/heads/main",
+            source=GitAsyncOperationSource(pull_request_id=7),
+        )
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            post_git_revert(api_call, request)
+        assert mock_req.call_args.kwargs["json"]["source"] == {"pullRequestId": 7}
 
     @staticmethod
     def test_completed_response_parsed(api_call: ApiCall) -> None:
         """Completed response is parsed without error."""
         mock_response = _make_mock_response(_GIT_REVERT_COMPLETED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_revert(
-                api_call,
-                GitRevertRequest(
-                    onto="refs/heads/main",
-                    revert_ref="refs/heads/revert-branch",
-                ),
-            )
+            result = post_git_revert(api_call, _revert_request())
         assert result.status == GitRevertStatus.COMPLETED
+        assert result.detailed_status is not None
+        assert result.detailed_status.progress == pytest.approx(1.0)
 
     @staticmethod
-    def test_conflicts_response_parsed(api_call: ApiCall) -> None:
-        """Conflicts response is parsed without error."""
-        mock_response = _make_mock_response(_GIT_REVERT_CONFLICTS_RESPONSE)
+    def test_conflict_is_reported_as_failed_with_detail(api_call: ApiCall) -> None:
+        """There is no ``conflicts`` status: a conflict is ``failed`` + detail."""
+        mock_response = _make_mock_response(_GIT_REVERT_FAILED_RESPONSE)
         with patch.object(requests.Session, "request", return_value=mock_response):
-            result = post_git_revert(
-                api_call,
-                GitRevertRequest(
-                    onto="refs/heads/main",
-                    revert_ref="refs/heads/revert-branch",
-                ),
-            )
-        assert result.status == GitRevertStatus.CONFLICTS
+            result = post_git_revert(api_call, _revert_request())
+        assert result.status == GitRevertStatus.FAILED
+        assert result.detailed_status is not None
+        assert result.detailed_status.conflict is True
+        assert result.detailed_status.failure_message == "conflict in a.txt"
 
 
 class TestGetGitRevert:

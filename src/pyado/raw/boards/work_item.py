@@ -17,6 +17,7 @@ from pyado.raw._core import (
     JsonPatchAdd,
     JsonPatchRemove,
     _IdentityRef,
+    iter_skip_pages,
 )
 
 __all__ = [
@@ -466,7 +467,7 @@ class SprintIterationAttributes(AdoBaseModel):
 
     start_date: datetime | None = None
     finish_date: datetime | None = None
-    timeframe: SprintIterationTimeframe = Field(alias="timeFrame")
+    timeframe: SprintIterationTimeframe | None = Field(default=None, alias="timeFrame")
 
 
 class SprintIterationInfo(AdoBaseModel):
@@ -475,7 +476,7 @@ class SprintIterationInfo(AdoBaseModel):
     id: SprintIterationId
     name: str
     path: SprintIterationPath
-    attributes: SprintIterationAttributes
+    attributes: SprintIterationAttributes | None = None
     url: AnyUrl | None = None
 
 
@@ -695,7 +696,7 @@ class TeamFieldValue(AdoBaseModel):
 class TeamFieldSettings(AdoBaseModel):
     """Team area-path configuration: the default path plus all assigned paths."""
 
-    default_value: str
+    default_value: str | None = None
     values: list[TeamFieldValue] = Field(default_factory=list)
 
 
@@ -713,7 +714,12 @@ class ClassificationNodeRequest(AdoBaseModel):
 
 
 class ClassificationNodePatchRequest(AdoBaseModel):
-    """Request body for patching a classification node (rename and/or date update)."""
+    """Request body for patching a classification node (rename and/or date update).
+
+    Only fields that were assigned are sent.  Assigning ``None`` explicitly
+    (``ClassificationNodeAttributes(start_date=None)``) sends JSON ``null``,
+    which asks ADO to clear the value.
+    """
 
     name: str | None = None
     attributes: ClassificationNodeAttributes | None = None
@@ -879,8 +885,10 @@ def iter_work_item_revisions(
     Yields:
         WorkItemInfo snapshot for each revision, oldest first.
     """
-    response = work_item_api_call.get("revisions", version="7.1")
-    yield from _WorkItemInfoResults.model_validate(response).value
+    for page in iter_skip_pages(
+        work_item_api_call, "revisions", version="7.1", page_size=200
+    ):
+        yield from _WorkItemInfoResults.model_validate(page).value
 
 
 def get_work_item(
@@ -1022,6 +1030,18 @@ def get_work_item_attachment_bytes(
     )
 
 
+def _wire_path(path: str) -> str:
+    r"""Return a classification path with ``/`` separators.
+
+    ADO writes node paths with ``\\``; the URL separator is ``/``.  Both forms
+    are accepted on input.
+
+    Returns:
+        *path* with every backslash replaced by a slash.
+    """
+    return path.replace("\\", "/")
+
+
 def get_classification_node(
     project_api_call: ApiCall,
     path: str | None = None,
@@ -1043,7 +1063,7 @@ def get_classification_node(
     """
     args: list[str] = ["wit", "classificationnodes", node_type]
     if path:
-        args.append(path)
+        args.append(_wire_path(path))
     response = project_api_call.get(*args, parameters={"$depth": depth}, version="7.0")
     return ClassificationNode.model_validate(response)
 
@@ -1070,7 +1090,7 @@ def post_classification_node(
     """
     args: list[str] = ["wit", "classificationnodes", node_type]
     if parent_path:
-        args.append(parent_path)
+        args.append(_wire_path(parent_path))
     response = project_api_call.post(
         *args,
         version="7.0",
@@ -1101,11 +1121,11 @@ def patch_classification_node(
     """
     args: list[str] = ["wit", "classificationnodes", node_type]
     if path:
-        args.append(path)
+        args.append(_wire_path(path))
     response = project_api_call.patch(
         *args,
         version="7.0",
-        json=request.model_dump(mode="json", by_alias=True, exclude_none=True),
+        json=request.model_dump(mode="json", by_alias=True, exclude_unset=True),
     )
     return ClassificationNode.model_validate(response)
 
@@ -1115,19 +1135,28 @@ def delete_classification_node(
     path: str | None,
     *,
     node_type: ClassificationNodeUrlType,
+    reclassify_id: ClassificationNodeId | None = None,
 ) -> None:
     """Delete a classification node (iteration or area).
+
+    A node that work items refer to can only be deleted when those items are
+    moved to another node: pass that node's numeric id as *reclassify_id*.
 
     Args:
         project_api_call: Project-level ADO API call.
         path: Relative path of the node to delete (e.g. ``"Sprint 42"``),
             or None for the root node.
         node_type: Whether to delete from the iterations or areas tree.
+        reclassify_id: Numeric id (``ClassificationNode.id``) of the node that
+            takes over the work items of the deleted node.
     """
     args: list[str] = ["wit", "classificationnodes", node_type]
     if path:
-        args.append(path)
-    project_api_call.delete(*args, version="7.0")
+        args.append(_wire_path(path))
+    parameters: dict[str, int | str | bool] | None = (
+        {"$reclassifyId": reclassify_id} if reclassify_id is not None else None
+    )
+    project_api_call.delete(*args, parameters=parameters, version="7.0")
 
 
 def get_team_field_values(team_api_call: ApiCall) -> list[TeamFieldValue]:

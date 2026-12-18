@@ -146,7 +146,7 @@ class Commit:
     # Methods
     # ------------------------------------------------------------------
 
-    def get_file(self, path: str) -> str:
+    def get_file(self, path: str) -> str | None:
         """Return the content of a file at this commit.
 
         Args:
@@ -154,7 +154,7 @@ class Commit:
                 ``"/src/foo.py"``).
 
         Returns:
-            File content as a UTF-8 string, or ``""`` if the file is absent.
+            File content as a UTF-8 string, or ``None`` if the file is absent.
         """
         return _git.get_file_content_at_commit(self._repo.api_call, path, self.sha)
 

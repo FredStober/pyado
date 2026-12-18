@@ -15,6 +15,7 @@ from pyado.raw import (
     CodeCoverageStats,
     FileCoverage,
     TestAttachmentType,
+    TestCaseNameRef,
     TestIdentity,
     TestOutcome,
     TestResultCreate,
@@ -189,7 +190,7 @@ class TestResultCalls:
         row = TestResultCreate(
             test_case_title="t",
             automated_test_name="a.t",
-            test_case={"name": "t"},
+            test_case=TestCaseNameRef(name="t"),
             outcome=TestOutcome.FAILED,
             error_message="boom",
             stack_trace="at x",
@@ -336,7 +337,7 @@ class TestResultDuration:
         row = TestResultCreate(
             test_case_title="t",
             automated_test_name="a.t",
-            test_case={"name": "t"},
+            test_case=TestCaseNameRef(name="t"),
             outcome=TestOutcome.PASSED,
             started_date=datetime(2026, 11, 23, 10, 0, 0, tzinfo=UTC),
             completed_date=datetime(2026, 11, 23, 10, 0, 3, tzinfo=UTC),

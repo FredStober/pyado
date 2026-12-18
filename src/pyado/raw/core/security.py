@@ -1,19 +1,34 @@
 # Copyright (c) 2023, Fred Stober
 """Generic ADO security namespace ACL API wrappers."""
 
+from collections.abc import Iterator
 from typing import Any
 from uuid import UUID
 
-from pyado.raw._core import _ADO_URL_ADAPTER, AdoBaseModel, ApiCall, check_org_name
+from pydantic import Field
+
+from pyado.raw._core import (
+    _ADO_URL_ADAPTER,
+    AdoBaseModel,
+    ApiCall,
+    _batches,
+    check_org_name,
+)
 
 __all__ = [
     "AceEntry",
+    "AceExtendedInfo",
+    "NamespaceAcl",
+    "SecurityNamespaceAction",
+    "SecurityNamespaceInfo",
     "delete_namespace_acl",
     "get_identities_by_descriptor",
     "get_identities_by_subject_descriptor",
     "get_namespace_acl",
+    "get_namespace_acl_info",
     "get_namespace_actions",
     "get_namespace_names",
+    "iter_security_namespaces",
     "make_build_token",
     "make_classification_node_token",
     "make_environment_token",
@@ -25,12 +40,36 @@ __all__ = [
 _CLASSIFICATION_NODE_PREFIX = "vstfs:///Classification/Node/"
 
 
+class AceExtendedInfo(AdoBaseModel):
+    """Effective and inherited permission bits (``includeExtendedInfo``)."""
+
+    effective_allow: int | None = None
+    effective_deny: int | None = None
+    inherited_allow: int | None = None
+    inherited_deny: int | None = None
+
+
 class AceEntry(AdoBaseModel):
     """A single access control entry granting or denying permissions."""
 
     descriptor: str
-    allow: int
-    deny: int
+    allow: int = 0
+    deny: int = 0
+    extended_info: AceExtendedInfo | None = None
+
+
+class NamespaceAcl(AdoBaseModel):
+    """The ACL stored at one security token.
+
+    Attributes:
+        token: The security token.
+        inherit_permissions: Whether the token inherits from its parent.
+        aces: The entries set directly at this token.
+    """
+
+    token: str
+    inherit_permissions: bool = True
+    aces: list[AceEntry] = Field(default_factory=list)
 
 
 class _AclContainer(AdoBaseModel):
@@ -60,6 +99,43 @@ def _to_pascal(name: str) -> str:
     if "_" not in name:
         return name
     return "".join(word.capitalize() for word in name.split("_"))
+
+
+class SecurityNamespaceAction(AdoBaseModel):
+    """One permission bit of a security namespace."""
+
+    bit: int
+    name: str
+    display_name: str | None = None
+
+
+class SecurityNamespaceInfo(AdoBaseModel):
+    """A security namespace and the permission bits it defines."""
+
+    namespace_id: str
+    name: str
+    display_name: str | None = None
+    separator_value: str | None = None
+    read_permission: int | None = None
+    write_permission: int | None = None
+    actions: list[SecurityNamespaceAction] = Field(default_factory=list)
+
+
+class _NamespaceResults(AdoBaseModel):
+    value: list[SecurityNamespaceInfo] = Field(default_factory=list)
+
+
+def iter_security_namespaces(org_api: ApiCall) -> Iterator[SecurityNamespaceInfo]:
+    """Iterate over all security namespaces of the organisation.
+
+    Args:
+        org_api: Organisation-scoped ApiCall.
+
+    Yields:
+        SecurityNamespaceInfo for each namespace.
+    """
+    response = org_api.get("_apis", "securitynamespaces", version="7.1")
+    yield from _NamespaceResults.model_validate(response or {}).value
 
 
 def get_namespace_names(org_api: ApiCall) -> dict[str, str]:
@@ -135,16 +211,17 @@ def get_identities_by_subject_descriptor(
     if not subject_descriptors:
         return {}
     vssps = _vssps_api(org_api)
-    response = vssps.get(
-        "_apis",
-        "identities",
-        parameters={"subjectDescriptors": ",".join(subject_descriptors)},
-        version="7.1",
-    )
-    result = {}
-    for item in (response or {}).get("value") or []:
-        if item and item.get("subjectDescriptor") and item.get("descriptor"):
-            result[item["subjectDescriptor"]] = item["descriptor"]
+    result: dict[str, str] = {}
+    for batch in _batches(subject_descriptors):
+        response = vssps.get(
+            "_apis",
+            "identities",
+            parameters={"subjectDescriptors": ",".join(batch)},
+            version="7.1",
+        )
+        for item in (response or {}).get("value") or []:
+            if item and item.get("subjectDescriptor") and item.get("descriptor"):
+                result[item["subjectDescriptor"]] = item["descriptor"]
     return result
 
 
@@ -169,17 +246,64 @@ def get_identities_by_descriptor(
     if not storage_keys:
         return {}
     vssps = _vssps_api(org_api)
-    response = vssps.get(
+    result: dict[str, str] = {}
+    for batch in _batches(storage_keys):
+        response = vssps.get(
+            "_apis",
+            "identities",
+            parameters={"descriptors": ",".join(batch)},
+            version="7.1",
+        )
+        for item in (response or {}).get("value") or []:
+            if item and item.get("descriptor") and item.get("subjectDescriptor"):
+                result[item["descriptor"]] = item["subjectDescriptor"]
+    return result
+
+
+def get_namespace_acl_info(
+    org_api: ApiCall,
+    namespace_id: str,
+    token: str,
+    *,
+    include_extended_info: bool = False,
+) -> NamespaceAcl | None:
+    """Return the ACL stored at a security token, including inheritance.
+
+    Args:
+        org_api: Organisation-scoped ApiCall (https://dev.azure.com/{org}).
+        namespace_id: Security namespace GUID.
+        token: ADO security token string.
+        include_extended_info: Also fetch effective and inherited bits for
+            every entry (``AceEntry.extended_info``).
+
+    Returns:
+        The ACL with its ``inherit_permissions`` flag, or None if nothing is
+        stored at the token.
+    """
+    response = org_api.get(
         "_apis",
-        "identities",
-        parameters={"descriptors": ",".join(storage_keys)},
+        "accesscontrollists",
+        namespace_id,
+        parameters={
+            "token": token,
+            "includeExtendedInfo": "true" if include_extended_info else "false",
+        },
         version="7.1",
     )
-    result = {}
-    for item in (response or {}).get("value") or []:
-        if item and item.get("descriptor") and item.get("subjectDescriptor"):
-            result[item["descriptor"]] = item["subjectDescriptor"]
-    return result
+    if not response:
+        return None
+    acls = _AclContainer.model_validate(response).value
+    if not acls:
+        return None
+    acl = acls[0]
+    return NamespaceAcl(
+        token=acl.get("token", token),
+        inherit_permissions=acl.get("inheritPermissions", True),
+        aces=[
+            AceEntry.model_validate(entry)
+            for entry in (acl.get("acesDictionary") or {}).values()
+        ],
+    )
 
 
 def get_namespace_acl(
@@ -189,6 +313,9 @@ def get_namespace_acl(
 ) -> list[AceEntry]:
     """Return all ACEs for a security namespace token.
 
+    Use :func:`get_namespace_acl_info` when the ``inheritPermissions`` flag
+    is needed as well.
+
     Args:
         org_api: Organisation-scoped ApiCall (https://dev.azure.com/{org}).
         namespace_id: Security namespace GUID.
@@ -197,27 +324,8 @@ def get_namespace_acl(
     Returns:
         List of AceEntry; empty if the token has no ACL.
     """
-    response = org_api.get(
-        "_apis",
-        "accesscontrollists",
-        namespace_id,
-        parameters={"token": token, "includeExtendedInfo": "false"},
-        version="7.1",
-    )
-    if not response:
-        return []
-    acls = _AclContainer.model_validate(response).value
-    if not acls:
-        return []
-    aces_dict = acls[0].get("acesDictionary") or {}
-    return [
-        AceEntry(
-            descriptor=v["descriptor"],
-            allow=v.get("allow", 0),
-            deny=v.get("deny", 0),
-        )
-        for v in aces_dict.values()
-    ]
+    acl = get_namespace_acl_info(org_api, namespace_id, token)
+    return [] if acl is None else acl.aces
 
 
 def post_namespace_acl(
@@ -230,7 +338,11 @@ def post_namespace_acl(
 ) -> None:
     """Replace all ACEs at a security namespace token (exclusive, merge=false).
 
-    Writes via two API paths to ensure both correctness and enforcement:
+    This is **not atomic**: it sends two requests.  If the second one fails
+    the ACL has been replaced but ADO's enforcement cache has not been
+    invalidated; calling this function again with the same arguments repairs
+    that (both steps are idempotent).  Writes via two API paths to ensure both
+    correctness and enforcement:
 
     1. ``accesscontrollists`` (bulk replace) - atomically replaces the entire
        ACL at the token, removing stale ACEs and setting ``inheritPermissions``.

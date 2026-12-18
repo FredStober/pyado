@@ -9,31 +9,43 @@ module always constructs the full absolute base URL.
 
 from collections.abc import Iterator
 from datetime import datetime
+from enum import StrEnum
 from uuid import UUID
 
 import requests
 from pydantic import Field
 
-from pyado.raw._core import _ADO_URL_ADAPTER, AdoBaseModel, ApiCall
+from pyado.exceptions import AzureDevOpsNotFoundError
+from pyado.raw._core import (
+    _ADO_URL_ADAPTER,
+    AdoBaseModel,
+    ApiCall,
+    _batches,
+    iter_pages,
+)
 
 __all__ = [
     "AccessLevel",
     "GraphGroup",
     "GraphMembership",
+    "GraphSubjectKind",
     "GraphUser",
     "IdentityInfo",
+    "IdentityMembership",
     "PersonalAccessToken",
     "UserEntitlement",
     "UserEntitlementCreateRequest",
     "delete_graph_membership",
     "get_graph_user",
     "get_identities",
+    "get_identities_by_ids",
     "get_vssps_api_call",
     "iter_graph_groups",
     "iter_graph_memberships",
     "iter_graph_users",
     "iter_personal_access_tokens",
     "iter_user_entitlements",
+    "list_graph_groups",
     "list_graph_memberships",
     "list_graph_users",
     "list_personal_access_tokens",
@@ -41,7 +53,20 @@ __all__ = [
     "patch_user_entitlement",
     "post_user_entitlement",
     "put_graph_membership",
+    "query_graph_groups",
+    "query_graph_users",
 ]
+
+# User entitlements (licences) live on their own host, not on vssps: the old
+# vssps ``memberentitlementmanagement/userentitlements`` path answers 404.
+_ENTITLEMENT_HOST = "vsaex.dev.azure.com"
+_ENTITLEMENT_VERSION = "7.1-preview.3"
+
+
+def _entitlement_call(vssps_call: ApiCall) -> ApiCall:
+    """Return *vssps_call* retargeted at the user-entitlement (``vsaex``) host."""
+    return vssps_call.with_host(_ENTITLEMENT_HOST)
+
 
 # Full absolute base URL for the vssps service - relative paths return 404.
 _VSSPS_URL_TEMPLATE = "https://vssps.dev.azure.com/{org}"
@@ -52,9 +77,12 @@ class IdentityInfo(AdoBaseModel):
 
     id: str
     provider_display_name: str
+    descriptor: str | None = None
     subject_descriptor: str | None = None
     is_active: bool = True
     is_container: bool = False
+    members: list[str] = Field(default_factory=list)
+    member_of: list[str] = Field(default_factory=list)
 
 
 class _IdentityInfoResults(AdoBaseModel):
@@ -109,24 +137,52 @@ def get_vssps_api_call(session: requests.Session, org_name: str) -> ApiCall:
 def get_identities(
     vssps_call: ApiCall,
     descriptors: list[str],
-) -> list[IdentityInfo]:
-    """Look up one or more identities by subject descriptor.
+    *,
+    strict: bool = False,
+) -> dict[str, IdentityInfo]:
+    """Look up identities by subject descriptor.
+
+    ADO answers a ``subjectDescriptors`` query positionally: one entry per
+    requested descriptor, in request order, with ``null`` for a descriptor it
+    cannot resolve.  The result is therefore keyed by the *requested*
+    descriptor, so callers never have to pair inputs and outputs by index.
+    Long lists are split into several requests.
 
     Args:
         vssps_call: vssps-scoped API call (from :func:`get_vssps_api_call`).
-        descriptors: List of subject descriptor strings to resolve.
+        descriptors: Subject descriptors (``aad.``, ``aadgp.``, ``vssgp.`` ...).
+        strict: Raise when a descriptor cannot be resolved instead of
+            leaving it out of the result.
 
     Returns:
-        List of IdentityInfo objects for the requested descriptors.
+        Mapping from requested subject descriptor to its IdentityInfo;
+        unresolved descriptors are absent unless *strict* is set.
+
+    Raises:
+        AzureDevOpsNotFoundError: If *strict* is set and some descriptors
+            cannot be resolved.
     """
-    response = vssps_call.get(
-        "_apis",
-        "identities",
-        parameters={"descriptors": ",".join(descriptors)},
-        version="7.1",
-    )
-    results = _IdentityInfoResults.model_validate(response)
-    return [item for item in results.value if item is not None]
+    result: dict[str, IdentityInfo] = {}
+    for batch in _batches(descriptors):
+        response = vssps_call.get(
+            "_apis",
+            "identities",
+            parameters={"subjectDescriptors": ",".join(batch)},
+            version="7.1",
+        )
+        items = _IdentityInfoResults.model_validate(response).value
+        result.update(
+            {
+                descriptor: item
+                for descriptor, item in zip(batch, items, strict=False)
+                if item is not None
+            }
+        )
+    missing = [d for d in descriptors if d not in result]
+    if strict and missing:
+        message = f"Cannot resolve identities: {', '.join(missing)}"
+        raise AzureDevOpsNotFoundError(404, message)
+    return result
 
 
 def iter_graph_groups(vssps_call: ApiCall) -> Iterator[GraphGroup]:
@@ -138,13 +194,10 @@ def iter_graph_groups(vssps_call: ApiCall) -> Iterator[GraphGroup]:
     Yields:
         GraphGroup for each group in the organisation.
     """
-    response = vssps_call.get(
-        "_apis",
-        "graph",
-        "groups",
-        version="7.1-preview.1",
-    )
-    yield from _GraphGroupResults.model_validate(response).value
+    for page in iter_pages(
+        vssps_call, "_apis", "graph", "groups", version="7.1-preview.1"
+    ):
+        yield from _GraphGroupResults.model_validate(page).value
 
 
 def list_graph_groups(vssps_call: ApiCall) -> list[GraphGroup]:
@@ -348,6 +401,7 @@ class _UserEntitlementMembers(AdoBaseModel):
     """Internal: paged list container for user entitlements."""
 
     members: list[UserEntitlement]
+    continuation_token: str | None = None
 
 
 class _UserEntitlementOperationResult(AdoBaseModel):
@@ -386,18 +440,118 @@ def iter_graph_users(vssps_call: ApiCall) -> Iterator[GraphUser]:
     Yields:
         GraphUser for each user in the organisation.
     """
-    response = vssps_call.get(
-        "_apis",
-        "graph",
-        "users",
-        version="7.1-preview.1",
-    )
-    yield from _GraphUserResults.model_validate(response).value
+    for page in iter_pages(
+        vssps_call, "_apis", "graph", "users", version="7.1-preview.1"
+    ):
+        yield from _GraphUserResults.model_validate(page).value
 
 
 def list_graph_users(vssps_call: ApiCall) -> list[GraphUser]:
     """Return all graph users as a list."""
     return list(iter_graph_users(vssps_call))
+
+
+class IdentityMembership(StrEnum):
+    """Which memberships ``get_identities_by_ids`` returns with an identity."""
+
+    NONE = "None"
+    DIRECT = "Direct"
+    EXPANDED = "Expanded"
+    EXPANDED_UP = "ExpandedUp"
+    EXPANDED_DOWN = "ExpandedDown"
+
+
+def get_identities_by_ids(
+    vssps_call: ApiCall,
+    identity_ids: list[str],
+    *,
+    query_membership: IdentityMembership = IdentityMembership.NONE,
+) -> dict[str, IdentityInfo]:
+    """Look up identities by identity id, optionally with their memberships.
+
+    With ``query_membership`` other than ``NONE`` each result carries
+    ``members`` / ``member_of`` (identity descriptors in storage-key form).
+
+    Args:
+        vssps_call: vssps-scoped API call (from :func:`get_vssps_api_call`).
+        identity_ids: Identity GUIDs.
+        query_membership: Memberships to include.
+
+    Returns:
+        Mapping from identity id to IdentityInfo; unknown ids are absent.
+    """
+    result: dict[str, IdentityInfo] = {}
+    for batch in _batches(identity_ids):
+        response = vssps_call.get(
+            "_apis",
+            "identities",
+            parameters={
+                "identityIds": ",".join(batch),
+                "queryMembership": query_membership.value,
+            },
+            version="7.1",
+        )
+        items = _IdentityInfoResults.model_validate(response).value
+        result.update({item.id: item for item in items if item is not None})
+    return result
+
+
+class GraphSubjectKind(StrEnum):
+    """Kind of graph subject for :func:`query_graph_subjects`."""
+
+    USER = "User"
+    GROUP = "Group"
+
+
+class _GraphSubjectQuery(AdoBaseModel):
+    """Internal: request body of ``graph/subjectquery``."""
+
+    query: str
+    subject_kind: list[GraphSubjectKind]
+
+
+def query_graph_users(vssps_call: ApiCall, query: str) -> list[GraphUser]:
+    """Search users by name, mail or principal name (read-only POST).
+
+    Args:
+        vssps_call: vssps-scoped API call (from :func:`get_vssps_api_call`).
+        query: Text to search for.
+
+    Returns:
+        Matching users.
+    """
+    response = vssps_call.post(
+        "_apis",
+        "graph",
+        "subjectquery",
+        json=_GraphSubjectQuery(
+            query=query, subject_kind=[GraphSubjectKind.USER]
+        ).model_dump(mode="json", by_alias=True),
+        version="7.1-preview.1",
+    )
+    return _GraphUserResults.model_validate(response).value
+
+
+def query_graph_groups(vssps_call: ApiCall, query: str) -> list[GraphGroup]:
+    """Search groups by name (read-only POST).
+
+    Args:
+        vssps_call: vssps-scoped API call (from :func:`get_vssps_api_call`).
+        query: Text to search for.
+
+    Returns:
+        Matching groups.
+    """
+    response = vssps_call.post(
+        "_apis",
+        "graph",
+        "subjectquery",
+        json=_GraphSubjectQuery(
+            query=query, subject_kind=[GraphSubjectKind.GROUP]
+        ).model_dump(mode="json", by_alias=True),
+        version="7.1-preview.1",
+    )
+    return _GraphGroupResults.model_validate(response).value
 
 
 def put_graph_membership(
@@ -457,13 +611,20 @@ def iter_user_entitlements(vssps_call: ApiCall) -> Iterator[UserEntitlement]:
     Yields:
         UserEntitlement for each user in the organisation.
     """
-    response = vssps_call.get(
-        "_apis",
-        "memberentitlementmanagement",
-        "userentitlements",
-        version="7.1-preview.2",
-    )
-    yield from _UserEntitlementMembers.model_validate(response).members
+    call = _entitlement_call(vssps_call)
+    continuation: str | None = None
+    while True:
+        response = call.get(
+            "_apis",
+            "userentitlements",
+            parameters={"continuationToken": continuation} if continuation else None,
+            version=_ENTITLEMENT_VERSION,
+        )
+        page = _UserEntitlementMembers.model_validate(response)
+        yield from page.members
+        continuation = page.continuation_token
+        if not continuation:
+            return
 
 
 def list_user_entitlements(vssps_call: ApiCall) -> list[UserEntitlement]:
@@ -484,12 +645,11 @@ def post_user_entitlement(
     Returns:
         UserEntitlement for the newly added user.
     """
-    response = vssps_call.post(
+    response = _entitlement_call(vssps_call).post(
         "_apis",
-        "memberentitlementmanagement",
         "userentitlements",
         json=request.model_dump(mode="json", by_alias=True, exclude_none=True),
-        version="7.1-preview.2",
+        version=_ENTITLEMENT_VERSION,
     )
     return _UserEntitlementOperationResult.model_validate(response).result
 
@@ -518,12 +678,11 @@ def patch_user_entitlement(
             ),
         }
     ]
-    response = vssps_call.patch(
+    response = _entitlement_call(vssps_call).patch(
         "_apis",
-        "memberentitlementmanagement",
         "userentitlements",
         str(user_id),
         json=patch_doc,
-        version="7.1-preview.2",
+        version=_ENTITLEMENT_VERSION,
     )
     return _UserEntitlementOperationResult.model_validate(response).result

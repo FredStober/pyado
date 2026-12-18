@@ -35,5 +35,8 @@ def test_git_tags_write(
     )
     if atag:
         raw.get_annotated_tag(repo_api_call, atag.object_id)
-        # Clean up the annotated tag ref using delete_git_tag (zeroes the ref).
-        raw.delete_git_tag(repo_api_call, annotated_name, head_sha)
+        # The REST API creates a refs/tags/ ref for the annotated tag as well
+        # (measured); its object is the tag object, not the commit.
+        for ref in raw.iter_tags(repo_api_call):
+            if ref.name == f"refs/tags/{annotated_name}":
+                raw.delete_git_tag(repo_api_call, annotated_name, ref.object_id)

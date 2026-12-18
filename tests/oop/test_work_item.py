@@ -1707,3 +1707,16 @@ def test_work_item_web_url() -> None:
     assert _make_wi(10).web_url == (
         "https://dev.azure.com/testorg/TestProject/_workitems/edit/10"
     )
+
+
+class TestRestoreOfDeletedItem:
+    def test_restore_uses_the_id_known_from_construction(self) -> None:
+        wi = _make_wi(10)
+        wi._info = None  # a soft-deleted item cannot be fetched again
+        with (
+            patch("pyado.oop.boards.work_item.raw.patch_recycle_bin_work_item") as m,
+            patch("pyado.oop.boards.work_item.raw.get_work_item") as fetch,
+        ):
+            wi.restore()
+        assert m.call_args.args[1] == 10
+        fetch.assert_not_called()

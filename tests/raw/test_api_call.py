@@ -109,12 +109,31 @@ class TestHtmlTextFilter:
         html_filter.handle_endtag("p")  # Should not raise
 
     @staticmethod
-    def test_handle_endtag_mismatched_raises() -> None:
-        """Mismatched end tag raises ValueError."""
+    def test_unmatched_end_tag_is_ignored() -> None:
+        """Sloppy error pages must not make the message extraction raise."""
         html_filter = HtmlTextFilter()
         html_filter.handle_starttag("p", [])
-        with pytest.raises(ValueError, match="Invalid end tag!"):
-            html_filter.handle_endtag("div")
+        html_filter.handle_endtag("div")
+        html_filter.handle_data("still collected")
+        assert html_filter.text == "still collected"
+
+    @staticmethod
+    def test_void_tags_do_not_unbalance_the_stack() -> None:
+        """``<br>`` and friends have no end tag."""
+        html_filter = HtmlTextFilter()
+        html_filter.feed(
+            "<html><body>line one<br>line two<meta charset=x></body></html>"
+        )
+        assert html_filter.text == "line one line two"
+        html_filter.feed("<style>hidden</style><p>after</p>")
+        assert html_filter.text == "line one line two after"
+
+    @staticmethod
+    def test_end_tag_closes_unclosed_inner_tags() -> None:
+        """``<p>`` left open inside ``<div>`` is closed with the div."""
+        html_filter = HtmlTextFilter()
+        html_filter.feed("<div><p>text</div><style>hidden</style>")
+        assert html_filter.text == "text"
 
     @staticmethod
     def test_feed_full_html() -> None:
@@ -133,9 +152,9 @@ class TestIsJsonPatch:
         assert _is_json_patch("string") is False
 
     @staticmethod
-    def test_empty_list_returns_true() -> None:
-        """Empty list is considered a valid (empty) patch."""
-        assert _is_json_patch([]) is True
+    def test_empty_list_is_not_a_patch() -> None:
+        """An empty list is an ordinary JSON body (content type ``json``)."""
+        assert _is_json_patch([]) is False
 
     @staticmethod
     def test_list_with_non_dict_returns_false() -> None:

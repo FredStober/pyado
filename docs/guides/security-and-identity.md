@@ -124,6 +124,60 @@ resolved = get_identities_by_descriptor(org_root_api, ["<storage-key>"])
 # {"<storage-key>": "vssgp.Uy0x..."}
 ```
 
+### Namespaces and tokens - OOP
+
+`org.get_security_namespace(name_or_id)` returns a `SecurityNamespace`; the
+objects expose the token of their own resource as `security_token`:
+
+```python
+git = org.get_security_namespace("Git Repositories")
+acl = git.get_acl(repo.security_token, include_extended_info=True)
+if acl is not None:
+    print(acl.inherit_permissions)  # False: the token does not inherit
+    for ace in acl.aces:
+        print(ace.descriptor, ace.allow, ace.deny, ace.extended_info)
+
+git.set_acl(repo.security_token, acl.aces, inherit_permissions=True)
+git.delete_acl(repo.security_token)
+```
+
+| Object | Namespace | `security_token` |
+|---|---|---|
+| `Repository` | `Git Repositories` | `repoV2/{project}/{repo}` |
+| `Pipeline` | `Build` | `{project}/{pipeline id}` |
+| `Environment` | `Environment` | `Environments/{project}/{id}` |
+| `Area` | `CSS` | chain of the GUIDs from the root down (one request per ancestor) |
+| `Iteration` | `Iteration` | same chain |
+
+`set_acl` is **not atomic**: it sends the bulk replace and then re-writes each
+entry (so that ADO invalidates its enforcement cache).  If the second request
+fails, call `set_acl` again with the same arguments; both steps are idempotent.
+
+### Identity and graph queries - OOP
+
+```python
+users = org.query_graph_users("fred")  # graph/subjectquery, read-only
+groups = org.query_graph_groups("readers")
+members = org.list_group_members(groups[0].descriptor)
+
+# Subject descriptor -> identity, keyed by the descriptor you asked for.  ADO
+# answers positionally with null for unknown descriptors; they are omitted, or
+# raise AzureDevOpsNotFoundError with strict=True.
+identities = org.get_identities([groups[0].descriptor], strict=True)
+
+# By identity id, with memberships (storage-key descriptors)
+by_id = org.get_identities_by_ids([identity_id])  # IdentityMembership.DIRECT
+print(by_id[identity_id].members, by_id[identity_id].member_of)
+
+# Storage keys (used inside ACL entries) <-> subject descriptors
+org.resolve_storage_keys(["vssgp.Uy0x..."])
+org.resolve_subject_descriptors(["Microsoft.TeamFoundation.Identity;S-1-9-..."])
+```
+
+A malformed descriptor (not valid base64) makes ADO reject the whole request
+with HTTP 400 (`AzureDevOpsBadRequestError`); a well-formed unknown one is
+reported as unresolved.
+
 ## Group membership (VSSPS graph)
 
 ADO group memberships live on the VSSPS host (`vssps.dev.azure.com`). Use

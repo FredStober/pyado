@@ -548,6 +548,25 @@ class TestPullRequest:
         pr = _make_pr(7)
         assert pr.info.pr_id == 7
 
+    def test_details_returns_cached_response(self) -> None:
+        pr = PullRequest(_make_repo(), _api_call(), _pr_created(3))
+        with patch("pyado.oop.repos.pull_request.raw.get_pull_request_details") as m:
+            assert pr.details.pr_id == 3
+        m.assert_not_called()
+
+    def test_details_fetches_once_for_list_item(self) -> None:
+        pr = _make_pr(8)
+        with patch(
+            "pyado.oop.repos.pull_request.raw.get_pull_request_details",
+            return_value=_pr_created(8),
+        ) as m:
+            first = pr.details
+            second = pr.details
+        assert first is second
+        assert first.title == "Test PR"
+        m.assert_called_once()
+        assert pr.info is first
+
     def test_repo_reference(self) -> None:
         repo = _make_repo()
         pr_api = _api_call()
@@ -935,11 +954,11 @@ class TestPullRequest:
                 "pyado.oop.repos.pull_request.raw.iter_pull_request_iterations"
             ) as mock_iter,
             patch(
-                "pyado.oop.repos.pull_request.raw.get_pull_request_iteration_changes"
+                "pyado.oop.repos.pull_request.raw.iter_pull_request_iteration_changes"
             ) as mock_changes,
         ):
             mock_iter.return_value = iter([iteration])
-            mock_changes.return_value = [change]
+            mock_changes.return_value = iter([change])
             result = list(_make_pr().iter_files_changed())
         assert result == [change]
         assert mock_changes.call_args.args[1] == 3
@@ -964,13 +983,23 @@ class TestPullRequest:
                 "pyado.oop.repos.pull_request.raw.iter_pull_request_iterations"
             ) as mock_iter,
             patch(
-                "pyado.oop.repos.pull_request.raw.get_pull_request_iteration_changes"
+                "pyado.oop.repos.pull_request.raw.iter_pull_request_iteration_changes"
             ) as mock_changes,
         ):
             mock_iter.return_value = iter([iter1, iter2])
-            mock_changes.return_value = []
+            mock_changes.return_value = iter([])
             list(_make_pr().iter_files_changed())
         assert mock_changes.call_args.args[1] == 5
+
+    def test_iter_iteration_changes_delegates(self) -> None:
+        change = MagicMock(spec=PullRequestIterationChange)
+        pr = _make_pr()
+        with patch(
+            "pyado.oop.repos.pull_request.raw.iter_pull_request_iteration_changes"
+        ) as mock_changes:
+            mock_changes.return_value = iter([change])
+            assert list(pr.iter_iteration_changes(4)) == [change]
+        mock_changes.assert_called_once_with(pr.api_call, 4)
 
 
 # ---------------------------------------------------------------------------
@@ -1263,3 +1292,30 @@ def test_pull_request_policy_evaluations_use_project_artifact_id() -> None:
         assert pr.list_policy_evaluations() == []
     artifact = mock_iter.call_args.args[1]
     assert artifact == f"vstfs:///CodeReview/CodeReviewId/{pr.project.id}/42"
+
+
+class TestCacheAfterMutation:
+    def test_tag_changes_discard_the_cached_labels(self) -> None:
+        pr = _make_pr()
+        assert pr.info is not None
+        with patch("pyado.oop.repos.pull_request.raw.post_pull_request_label"):
+            pr.add_tag("a")
+        assert pr._info is None
+        pr = _make_pr()
+        assert pr.info is not None
+        with patch("pyado.oop.repos.pull_request.raw.delete_pull_request_label"):
+            pr.remove_tag("a")
+        assert pr._info is None
+
+    def test_auto_complete_changes_adopt_the_response(self) -> None:
+        pr = _make_pr()
+        updated = _pr_created(42)
+        with patch(
+            "pyado.oop.repos.pull_request.raw.patch_pull_request",
+            return_value=updated,
+        ):
+            pr.enable_auto_complete("id-1")
+            assert pr._info is updated
+            pr._info = None
+            pr.disable_auto_complete()
+            assert pr._info is updated

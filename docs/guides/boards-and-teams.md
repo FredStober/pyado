@@ -81,6 +81,14 @@ for child in root.children:
     print(child.name)
 
 new_area = proj.boards.create_area("New Area")
+
+# Change dates: only what you pass is sent.  None clears a date (sent as null).
+new_iter.update(finish_date=date(2025, 1, 21))
+new_iter.update(start_date=None)
+
+# Delete; work items on the node move to ``reclassify_to``
+new_iter.delete(reclassify_to=other_iter)
+new_area.delete(reclassify_to=other_area)
 ```
 
 ## Raw API
@@ -140,14 +148,52 @@ node = patch_classification_node(
     node_type=ITERATIONS,
 )
 
-# Delete (root nodes cannot be deleted - ADO rejects the request)
-delete_classification_node(project_api, "Release 2025/Sprint 43", node_type=ITERATIONS)
+# Delete (root nodes cannot be deleted - ADO rejects the request).  A node that
+# work items refer to needs reclassify_id: the numeric id of the node that takes
+# them over.
+delete_classification_node(
+    project_api,
+    "Release 2025/Sprint 43",
+    node_type=ITERATIONS,
+    reclassify_id=other_node.id,
+)
 ```
+
+### Boards and team settings - OOP
+
+`Team` wraps typed models for boards and team settings; no dicts involved.
+
+```python
+from pyado import BugsBehavior, TeamSettingsPatch, WorkingDay
+
+team = proj.boards.get_team("My Team")
+
+settings = team.get_settings()  # TeamSettings
+print(settings.bugs_behavior, settings.working_days)
+team.update_settings(
+    TeamSettingsPatch(
+        bugs_behavior=BugsBehavior.AS_TASKS,
+        working_days=[WorkingDay.MONDAY, WorkingDay.TUESDAY],
+    )
+)
+
+board = team.list_boards()[0]  # BoardInfo(id, name)
+columns = team.get_board_columns(board.id)  # list[BoardColumn]
+team.set_board_columns(board.id, columns)  # keep each column's id
+rows = team.get_board_rows(board.id)  # list[BoardRow]
+cards = team.get_card_settings(board.id)  # CardSettings
+team.set_card_settings(board.id, cards)
+```
+
+A `TeamSettingsPatch` only sends the fields you assigned.  Assigning `None`
+explicitly sends JSON `null` (clears the value); a field you never assigned is
+not sent.  The same rule applies to `ClassificationNodePatchRequest` and
+`NotificationSubscriptionUpdate`.
 
 ### Board configuration - raw API
 
 Board columns, swimlanes, and card settings are managed through
-`pyado.raw.boards.board`.
+`pyado.raw.boards.board`.  All functions take and return typed models.
 
 :::{important}
 All functions require a **team-scoped** `ApiCall`
@@ -155,7 +201,7 @@ All functions require a **team-scoped** `ApiCall`
 :::
 
 ```python
-from pyado.raw.boards.board import (
+from pyado.raw import (
     get_boards,
     get_board_columns,
     put_board_columns,
@@ -167,28 +213,20 @@ from pyado.raw.boards.board import (
 
 # team_api = ApiCall scoped to {org}/{project_id}/{team_id}/_apis
 
-# List available boards for the team (returns name + id dicts)
-boards = get_boards(team_api)
-board_id = next(b["id"] for b in boards if b["name"] == "Stories")
+boards = get_boards(team_api)  # list[BoardInfo]
+board_id = next(b.id for b in boards if b.name == "Stories")
 
-# Read columns
-columns = get_board_columns(team_api, board_id)
+columns = get_board_columns(team_api, board_id)  # list[BoardColumn]
 for col in columns:
-    print(col["name"], col["columnType"], col["itemLimit"])
+    print(col.name, col.column_type, col.item_limit, col.state_mappings)
 
-# Write columns (pass the full column list back; preserve existing ids)
+# Write the full column list back; existing columns keep their id
 put_board_columns(team_api, board_id, columns)
 
-# Read swimlanes
-rows = get_board_rows(team_api, board_id)
-
-# Write swimlanes
+rows = get_board_rows(team_api, board_id)  # list[BoardRow]
 put_board_rows(team_api, board_id, rows)
 
-# Read card settings (returns a raw dict)
-settings = get_card_settings(team_api, board_id)
-
-# Write card settings
+settings = get_card_settings(team_api, board_id)  # CardSettings
 put_card_settings(team_api, board_id, settings)
 ```
 
@@ -209,8 +247,15 @@ All functions require a **team-scoped** `ApiCall`
 :::
 
 ```python
-from pyado.raw import TeamFieldSettings, TeamFieldValue, get_team_field_settings
-from pyado.raw.boards.team_settings import (
+from pyado.raw import (
+    BugsBehavior,
+    TeamFieldSettings,
+    TeamFieldValue,
+    TeamSettingsPatch,
+    WorkingDay,
+    get_team_field_settings,
+)
+from pyado.raw import (
     get_team_settings,
     patch_team_settings,
     patch_team_field_values,
@@ -219,22 +264,22 @@ from pyado.raw.boards.team_settings import (
     delete_team_iteration,
 )
 
-# Read current settings (dict with backlogIteration, bugsBehavior, workingDays, etc.)
+# Read current settings (TeamSettings)
 settings = get_team_settings(team_api)
-print(settings["bugsBehavior"], settings["workingDays"])
+print(settings.bugs_behavior, settings.working_days)
 
-# Update settings (partial patch - only include keys you want to change)
+# Update settings (partial patch - only the fields you assign are sent)
 patch_team_settings(
     team_api,
-    {
-        "bugsBehavior": "asTasks",
-        "workingDays": ["monday", "tuesday", "wednesday", "thursday", "friday"],
-        "backlogVisibilities": {
+    TeamSettingsPatch(
+        bugs_behavior=BugsBehavior.AS_TASKS,
+        working_days=[WorkingDay.MONDAY, WorkingDay.FRIDAY],
+        backlog_visibilities={
             "Microsoft.EpicCategory": True,
             "Microsoft.FeatureCategory": True,
             "Microsoft.RequirementCategory": True,
         },
-    },
+    ),
 )
 
 # Read area path assignments
@@ -254,8 +299,8 @@ patch_team_field_values(
 
 # Read iteration subscriptions
 iterations = get_team_iterations(team_api)
-for it in iterations:
-    print(it["id"], it["name"])
+for it in iterations:  # SprintIterationInfo
+    print(it.id, it.name, it.attributes.start_date)
 
 # Subscribe/unsubscribe the team to an iteration node
 added = post_team_iteration(

@@ -16,6 +16,7 @@ from pyado.raw._core import (
     Segment,
     _IdentityRef,
     _tag_name_error,
+    iter_pages,
 )
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.repos.git import (
@@ -29,6 +30,11 @@ from pyado.raw.repos.git import (
 __all__ = [
     "CommentId",
     "CommitIdRef",
+    "GitAsyncOperationCommit",
+    "GitAsyncOperationDetail",
+    "GitAsyncOperationRequest",
+    "GitAsyncOperationSource",
+    "GitAsyncOperationStatus",
     "GitCherryPickRequest",
     "GitCherryPickResponse",
     "GitCherryPickStatus",
@@ -55,6 +61,7 @@ __all__ = [
     "PullRequestMergeFailureType",
     "PullRequestMergeStatus",
     "PullRequestMergeStrategy",
+    "PullRequestProjectRef",
     "PullRequestResponse",
     "PullRequestReviewer",
     "PullRequestReviewerRequest",
@@ -84,12 +91,14 @@ __all__ = [
     "get_git_merge",
     "get_git_revert",
     "get_pull_request_api_call",
+    "get_pull_request_by_id",
     "get_pull_request_details",
     "get_pull_request_iteration_changes",
     "get_pull_request_labels_details",
     "get_pull_request_reviewers",
     "get_pull_request_thread",
     "iter_pull_request_commits",
+    "iter_pull_request_iteration_changes",
     "iter_pull_request_iterations",
     "iter_pull_request_statuses",
     "iter_pull_request_threads",
@@ -227,11 +236,19 @@ class IdentityIdRef(AdoBaseModel):
     id: str
 
 
+class PullRequestProjectRef(AdoBaseModel):
+    """Minimal project reference embedded in a pull request's repository."""
+
+    id: str
+    name: str | None = None
+
+
 class RepositoryRef(AdoBaseModel):
     """Minimal repository reference as returned in PR list responses."""
 
     id: RepositoryId
     name: str | None = None
+    project: PullRequestProjectRef | None = None
 
 
 class PullRequestThreadCommentRequest(AdoBaseModel):
@@ -491,9 +508,14 @@ class PullRequestIterationRecord(AdoBaseModel):
     """A single iteration (push) of a pull request."""
 
     id: PullRequestIteration
+    description: str | None = None
     created_date: datetime | None = None
+    updated_date: datetime | None = None
     source_ref_commit: GitCommitRef | None = None
     target_ref_commit: GitCommitRef | None = None
+    common_ref_commit: GitCommitRef | None = None
+    has_more_commits: bool | None = None
+    reason: str | None = None
 
 
 class _PullRequestIterationResults(AdoBaseModel):
@@ -634,87 +656,134 @@ class GitMergeResponse(AdoBaseModel):
     )
 
 
-class GitCherryPickStatus(StrEnum):
-    """Possible completion states of a git cherry-pick operation."""
+class GitAsyncOperationStatus(StrEnum):
+    """State of an asynchronous git operation (cherry-pick, revert, merge).
 
+    Measured values of ``GitAsyncOperationStatus`` in the REST reference:
+    there is no ``conflicts`` state - a conflict is reported as ``failed`` with
+    ``detailed_status.conflict``.
+    """
+
+    ABANDONED = "abandoned"
     COMPLETED = "completed"
-    CONFLICTS = "conflicts"
     FAILED = "failed"
-    NONE = "none"
+    IN_PROGRESS = "inProgress"
+    NOT_SET = "notSet"
     QUEUED = "queued"
 
 
-class GitCherryPickRequest(AdoBaseModel):
-    """Request body for creating a git cherry-pick operation.
+GitCherryPickStatus = GitAsyncOperationStatus
+GitRevertStatus = GitAsyncOperationStatus
+
+
+class GitAsyncOperationCommit(AdoBaseModel):
+    """A commit to cherry-pick or revert."""
+
+    commit_id: CommitId
+
+
+class GitAsyncOperationSource(AdoBaseModel):
+    """What a cherry-pick or revert applies: commits *or* a pull request.
 
     Attributes:
-        onto: Target branch ref name (e.g. ``"refs/heads/main"``) to cherry-pick
-            onto.
-        cherry_pick_ref: Name of the new branch to create with the cherry-picked
-            commit applied.
-        generated_ref_name: Optional name for the generated ref; if omitted ADO
-            generates one.
+        commit_list: The commits (oldest first).
+        pull_request_id: A completed pull request, instead of ``commit_list``.
     """
 
-    onto: str
-    cherry_pick_ref: str
-    generated_ref_name: str | None = None
+    commit_list: list[GitAsyncOperationCommit] | None = None
+    pull_request_id: int | None = None
+
+    @classmethod
+    def from_commits(cls, commit_ids: list[CommitId]) -> "GitAsyncOperationSource":
+        """Build a source from commit ids.
+
+        Args:
+            commit_ids: Commit SHAs to apply.
+
+        Returns:
+            The source for the request.
+        """
+        return cls(
+            commit_list=[GitAsyncOperationCommit(commit_id=c) for c in commit_ids]
+        )
+
+
+class GitAsyncOperationRequest(AdoBaseModel):
+    """Body of a cherry-pick or revert request.
+
+    ADO creates ``generated_ref_name`` (a new branch) from ``onto_ref_name``
+    and applies the source to it.
+
+    Attributes:
+        generated_ref_name: Full name of the branch to create
+            (``refs/heads/...``).
+        onto_ref_name: Full name of the branch the new branch starts from.
+        source: The commits or the pull request to apply.
+    """
+
+    generated_ref_name: str
+    onto_ref_name: str
+    source: GitAsyncOperationSource
+
+
+class GitCherryPickRequest(GitAsyncOperationRequest):
+    """Request body for creating a git cherry-pick operation."""
+
+
+class GitRevertRequest(GitAsyncOperationRequest):
+    """Request body for creating a git revert operation."""
+
+
+class GitAsyncOperationDetail(AdoBaseModel):
+    """Progress and outcome of an asynchronous git operation.
+
+    Attributes:
+        conflict: True if the operation stopped on a conflict.
+        current_commit_id: The commit being processed.
+        failure_message: Why the operation failed.
+        progress: Progress between 0 and 1.
+        status: ADO's detail status (e.g. ``conflicts``, ``succeeded``).
+        timedout: True if the operation timed out.
+    """
+
+    conflict: bool | None = None
+    current_commit_id: CommitId | None = None
+    failure_message: str | None = None
+    progress: float | None = None
+    status: str | None = None
+    timedout: bool | None = None
 
 
 class GitCherryPickResponse(AdoBaseModel):
-    """Response from the git cherry-pick endpoint.
+    """A git cherry-pick operation.
 
     Attributes:
-        cherry_pick_id: Unique identifier for this cherry-pick operation.
-        status: Current state of the cherry-pick.
-        onto: The target branch ref name.
-        cherry_pick_ref: The new branch created by the cherry-pick.
+        cherry_pick_id: Operation id (poll with ``get_git_cherry_pick``).
+        status: Current state.
+        parameters: The request as stored by ADO.
+        detailed_status: Progress, conflict and failure information.
     """
 
     cherry_pick_id: int | None = None
-    status: GitCherryPickStatus
-    onto: str | None = None
-    cherry_pick_ref: str | None = None
-
-
-class GitRevertStatus(StrEnum):
-    """Possible completion states of a git revert operation."""
-
-    COMPLETED = "completed"
-    CONFLICTS = "conflicts"
-    FAILED = "failed"
-    NONE = "none"
-    QUEUED = "queued"
-
-
-class GitRevertRequest(AdoBaseModel):
-    """Request body for creating a git revert operation.
-
-    Attributes:
-        onto: Target branch ref name (e.g. ``"refs/heads/main"``) to revert onto.
-        revert_ref: Name of the new branch to create with the revert commit applied.
-        generated_ref_name: Optional name for the generated ref.
-    """
-
-    onto: str
-    revert_ref: str
-    generated_ref_name: str | None = None
+    status: GitAsyncOperationStatus
+    parameters: GitAsyncOperationRequest | None = None
+    detailed_status: GitAsyncOperationDetail | None = None
 
 
 class GitRevertResponse(AdoBaseModel):
-    """Response from the git revert endpoint.
+    """A git revert operation.
 
     Attributes:
-        revert_id: Unique identifier for this revert operation.
-        status: Current state of the revert.
-        onto: The target branch ref name.
-        revert_ref: The new branch created by the revert.
+        revert_id: Operation id (poll with ``get_git_revert``).
+        status: Current state.
+        parameters: The request as stored by ADO.
+        detailed_status: Progress, conflict and failure information.
     """
 
     revert_id: int | None = None
-    status: GitRevertStatus
-    onto: str | None = None
-    revert_ref: str | None = None
+    status: GitAsyncOperationStatus
+    parameters: GitAsyncOperationRequest | None = None
+    detailed_status: GitAsyncOperationDetail | None = None
 
 
 class PullRequestCreateRequest(AdoBaseModel):
@@ -732,14 +801,23 @@ class PullRequestIterationChangeItem(AdoBaseModel):
     """A file-level item in a PR iteration change entry."""
 
     path: str | None = None
+    is_folder: bool = False
+    object_id: str | None = None
+    original_object_id: str | None = None
     url: AnyUrl | None = None
 
 
 class PullRequestIterationChange(AdoBaseModel):
-    """A single file change entry from a PR iteration changes response."""
+    """A single file change entry from a PR iteration changes response.
+
+    ``original_path`` is set for renames (the path before the rename).
+    """
 
     change_type: ChangeTypeList
     item: PullRequestIterationChangeItem
+    original_path: str | None = None
+    change_id: int | None = None
+    change_tracking_id: int | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -765,6 +843,28 @@ def get_pull_request_details(
         {"$expand": expand} if expand is not None else None
     )
     response = pr_api_call.get(parameters=params, version="7.1-preview.1")
+    return PullRequestResponse.model_validate(response)
+
+
+def get_pull_request_by_id(
+    api_call: ApiCall, pr_id: PullRequestId
+) -> PullRequestResponse:
+    """Return a pull request by its id, without knowing its repository.
+
+    Pull request ids are unique within an organisation, so this works with an
+    organisation-level or a project-level call.  The repository (and its
+    project) are reported in ``PullRequestResponse.repository``.
+
+    Args:
+        api_call: Organisation- or project-level ADO API call.
+        pr_id: Numeric pull request id.
+
+    Returns:
+        PullRequestResponse for the pull request.
+
+    A missing pull request raises ``AzureDevOpsNotFoundError``.
+    """
+    response = api_call.get("git", "pullrequests", pr_id, version="7.1")
     return PullRequestResponse.model_validate(response)
 
 
@@ -986,30 +1086,59 @@ def iter_pull_request_iterations(
     yield from _PullRequestIterationResults.model_validate(response).value
 
 
+def iter_pull_request_iteration_changes(
+    pr_api_call: ApiCall,
+    iteration_id: PullRequestIteration,
+    *,
+    page_size: int = 2000,
+) -> Iterator[PullRequestIterationChange]:
+    """Iterate over the file changes of a PR iteration, following ``nextSkip``.
+
+    ADO returns at most 100 entries by default and reports the offset of the
+    next page in ``nextSkip``; this function asks for *page_size* entries per
+    request and keeps going until no ``nextSkip`` is returned.
+
+    Args:
+        pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
+        iteration_id: The iteration number to query.
+        page_size: Entries requested per page (``$top``).
+
+    Yields:
+        PullRequestIterationChange for every changed file.
+    """
+    skip = 0
+    while True:
+        response = pr_api_call.get(
+            "iterations",
+            iteration_id,
+            "changes",
+            parameters={"$top": page_size, "$skip": skip},
+            version="7.1-preview.1",
+        )
+        yield from (
+            PullRequestIterationChange.model_validate(e)
+            for e in response.get("changeEntries", [])
+        )
+        next_skip = response.get("nextSkip") or 0
+        if next_skip <= skip:
+            break
+        skip = next_skip
+
+
 def get_pull_request_iteration_changes(
     pr_api_call: ApiCall,
     iteration_id: PullRequestIteration,
 ) -> list[PullRequestIterationChange]:
-    """Return the file changes introduced by a specific PR iteration.
+    """Return all file changes introduced by a specific PR iteration.
 
     Args:
         pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
         iteration_id: The iteration number to query.
 
     Returns:
-        List of PullRequestIterationChange from the ``changeEntries`` key of the
-        API response.
+        Every PullRequestIterationChange of the iteration (all pages).
     """
-    response = pr_api_call.get(
-        "iterations",
-        iteration_id,
-        "changes",
-        version="7.1-preview.1",
-    )
-    return [
-        PullRequestIterationChange.model_validate(e)
-        for e in response.get("changeEntries", [])
-    ]
+    return list(iter_pull_request_iteration_changes(pr_api_call, iteration_id))
 
 
 def put_pull_request_reviewer_vote(
@@ -1085,8 +1214,8 @@ def iter_pull_request_commits(pr_api_call: ApiCall) -> Iterator[GitCommitRef]:
     Yields:
         GitCommitRef for each commit reachable from the pull request.
     """
-    response = pr_api_call.get("commits", version="7.1-preview.1")
-    yield from _GitCommitRefResults.model_validate(response).value
+    for page in iter_pages(pr_api_call, "commits", version="7.1-preview.1"):
+        yield from _GitCommitRefResults.model_validate(page).value
 
 
 def iter_pull_request_work_item_ids(
@@ -1313,7 +1442,7 @@ def post_git_cherry_pick(
 
     ADO cherry-picks asynchronously - the returned status is typically
     ``GitCherryPickStatus.QUEUED`` immediately.  Poll ``get_git_cherry_pick``
-    until the status transitions to ``COMPLETED`` or ``CONFLICTS``/``FAILED``.
+    until the status leaves ``QUEUED`` / ``IN_PROGRESS``.
 
     Reference:
         https://learn.microsoft.com/en-us/rest/api/azure/devops/git/cherry-picks/create
@@ -1373,7 +1502,7 @@ def post_git_revert(
 
     ADO reverts asynchronously - the returned status is typically
     ``GitRevertStatus.QUEUED`` immediately.  Poll ``get_git_revert`` until the
-    status transitions to ``COMPLETED`` or ``CONFLICTS``/``FAILED``.
+    status leaves ``QUEUED`` / ``IN_PROGRESS``.
 
     Reference:
         https://learn.microsoft.com/en-us/rest/api/azure/devops/git/reverts/create

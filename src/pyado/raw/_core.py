@@ -2,13 +2,19 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import inspect
 import os
 import re
+import time
 import unicodedata
+from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from enum import Enum
 from html.parser import HTMLParser
-from typing import TYPE_CHECKING, Annotated, Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Annotated, Any, Final, Literal, TypeAlias
 from urllib.parse import quote, urlparse, urlsplit, urlunsplit
 from uuid import UUID
 
@@ -26,6 +32,8 @@ from pydantic import (
     field_validator,
 )
 from pydantic.networks import HttpUrl, UrlConstraints
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 from pyado.exceptions import (
     AzureDevOpsAuthError,
@@ -34,10 +42,12 @@ from pyado.exceptions import (
     AzureDevOpsError,
     AzureDevOpsHttpError,
     AzureDevOpsNotFoundError,
+    AzureDevOpsServerError,
     AzureDevOpsThrottledError,
 )
 
 __all__ = [
+    "UNSET",
     "AccessToken",
     "AdoUrl",
     "ApiCall",
@@ -47,13 +57,17 @@ __all__ = [
     "AzureDevOpsError",
     "AzureDevOpsHttpError",
     "AzureDevOpsNotFoundError",
+    "AzureDevOpsServerError",
     "AzureDevOpsThrottledError",
     "HtmlTextFilter",
     "JsonPatchAdd",
     "JsonPatchRemove",
+    "RetryPolicy",
+    "Unset",
     "check_org_name",
     "get_session",
     "is_ado_url",
+    "mount_retries",
 ]
 
 _MAX_BMP_CODE_POINT = 0xFFFF
@@ -83,6 +97,24 @@ def _is_login_redirect(response: requests.Response) -> bool:
     return any(marker in response.content for marker in _ADO_LOGIN_CONTENT_MARKERS)
 
 
+def _parse_retry_after(value: str | None) -> float | None:
+    """Parse a ``Retry-After`` header: seconds or an HTTP date.
+
+    Returns:
+        The wait in seconds (never negative), or None if absent or unparsable.
+    """
+    if not value:
+        return None
+    with suppress(ValueError):
+        return float(value)
+    with suppress(TypeError, ValueError, IndexError):
+        when = parsedate_to_datetime(value)
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=UTC)
+        return max(0.0, (when - datetime.now(UTC)).total_seconds())
+    return None
+
+
 def _to_camel(s: str) -> str:
     parts = s.split("_")
     return parts[0] + "".join(word.capitalize() for word in parts[1:])
@@ -97,6 +129,25 @@ class AdoBaseModel(BaseModel):
     )
 
 
+_HTML_VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+
+
 class HtmlTextFilter(HTMLParser):
     """Filter HTML error pages for useful text."""
 
@@ -107,19 +158,20 @@ class HtmlTextFilter(HTMLParser):
         self._tags: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        """Add tags to the stack."""
+        """Add tags to the stack (void elements such as ``<br>`` are not)."""
         del attrs
-        self._tags.append(tag)
+        if tag not in _HTML_VOID_TAGS:
+            self._tags.append(tag)
 
     def handle_endtag(self, tag: str) -> None:
-        """Remove tags from the stack.
+        """Close *tag*, and any tag left open inside it.
 
-        Raises:
-            ValueError: If the closing tag does not match the open tag.
+        An end tag without a matching start tag is ignored: error pages are
+        often sloppy HTML, and a filter for error messages must not raise.
         """
-        if self._tags.pop() != tag:
-            err_msg = "Invalid end tag!"
-            raise ValueError(err_msg)
+        if tag in self._tags:
+            while self._tags.pop() != tag:
+                pass
 
     def handle_data(self, data: str) -> None:
         """Add data if the tag context is correct."""
@@ -149,6 +201,7 @@ _ALLOWED_HOSTS = frozenset(
     {
         "dev.azure.com",
         "vssps.dev.azure.com",
+        "vsaex.dev.azure.com",
         "vsrm.dev.azure.com",
         "vstmr.dev.azure.com",
         "vstoken.dev.azure.com",
@@ -252,9 +305,10 @@ def _is_json_patch(value: Any | list[Any] | list[dict[str, str]]) -> bool:
     """Check if the value is a JSON patch.
 
     Returns:
-        True if the value is a list of JSON patch operations, False otherwise.
+        True if the value is a non-empty list of JSON patch operations; an
+        empty list is an ordinary JSON body, not a patch.
     """
-    if not isinstance(value, list):
+    if not isinstance(value, list) or not value:
         return False
     for item in value:
         if not isinstance(item, dict):
@@ -292,11 +346,15 @@ def _setup_session(
     pat: str | None = None,
     bearer_token: str | None = None,
     azure_credentials: "TokenCredential | None" = None,
+    *,
+    trust_env: bool = False,
 ) -> requests.Session:
     """Configure *session* with auth and return it.
 
-    Disables ``trust_env`` to prevent netrc credentials (which may contain a
-    repo-scoped token) from overriding the explicitly supplied ADO token.
+    Disables ``trust_env`` by default to prevent netrc credentials (which may
+    contain a repo-scoped token) from overriding the explicitly supplied ADO
+    token.  Pass ``trust_env=True`` to honour ``HTTPS_PROXY``,
+    ``REQUESTS_CA_BUNDLE`` and ``SSL_CERT_FILE``.
     Falls back to the ``AZURE_DEVOPS_EXT_PAT`` environment variable when no
     other token source is provided.  If nothing is available, the session is
     returned unconfigured (auth remains whatever the caller set).
@@ -308,11 +366,13 @@ def _setup_session(
         bearer_token: Pre-acquired OAuth bearer token string.
         azure_credentials: Any azure-identity ``TokenCredential``.  A bearer
             token is acquired immediately using the ADO resource scope.
+        trust_env: Let ``requests`` read proxy, CA-bundle and netrc settings
+            from the environment.  Defaults to ``False``.
 
     Returns:
         The same session, configured with auth when a token source is found.
     """
-    session.trust_env = False
+    session.trust_env = trust_env
     if azure_credentials is not None:
         bearer_token = azure_credentials.get_token(_ADO_GRAPH_SCOPE).token
     if bearer_token is not None:
@@ -337,6 +397,175 @@ def _get_content_type(*, has_data: bool, json_value: Any) -> str:
     return "application/json"
 
 
+_MAX_QUERY_CHARS = 6000
+
+
+def _batches(
+    items: list[str], max_chars: int = _MAX_QUERY_CHARS
+) -> Iterator[list[str]]:
+    """Split *items* so each comma-joined batch fits into a URL query value.
+
+    Yields:
+        Non-empty lists whose joined length stays below *max_chars* (a single
+        longer item still gets a batch of its own).
+    """
+    batch: list[str] = []
+    size = 0
+    for item in items:
+        if batch and size + len(item) + 1 > max_chars:
+            yield batch
+            batch, size = [], 0
+        batch.append(item)
+        size += len(item) + 1
+    if batch:
+        yield batch
+
+
+class Unset(Enum):
+    """Type of :data:`UNSET`."""
+
+    UNSET = "unset"
+
+    def __repr__(self) -> str:
+        """Return ``UNSET``."""
+        return "UNSET"
+
+
+UNSET: Final = Unset.UNSET
+"""Marks an argument as not given, so that ``None`` can mean "clear the value".
+
+Write models of PATCH endpoints are dumped with ``exclude_unset=True``: a
+field that was never assigned is not sent, a field assigned ``None`` is sent as
+JSON ``null`` (clears the value on the server).  Functions that build such a
+model take ``UNSET`` as the "leave alone" default.
+"""
+
+_CONTINUATION_HEADER = "x-ms-continuationtoken"
+_PAGE_RETRIES = 3
+_MAX_RETRY_WAIT_SECONDS = 60.0
+
+
+def _get_page(
+    call: "ApiCall",
+    path: "tuple[str | int | UUID | Segment, ...]",
+    parameters: dict[str, int | str | bool],
+    version: str | None,
+    sleep: Callable[[float], None],
+) -> tuple[Any, Any]:
+    """Fetch one page, waiting out HTTP 429 (``Retry-After``) a few times.
+
+    A throttled page is retried on its own, so pages already read are never
+    fetched again.
+
+    Returns:
+        The ``(body, headers)`` of the page.
+    """
+    for attempt in range(_PAGE_RETRIES):
+        try:
+            body, headers = call.get(
+                *path, parameters=parameters, version=version, with_headers=True
+            )
+        except AzureDevOpsThrottledError as ex:
+            wait = ex.retry_after_seconds
+            sleep(min(2.0**attempt if wait is None else wait, _MAX_RETRY_WAIT_SECONDS))
+        else:
+            return body, headers
+    body, headers = call.get(
+        *path, parameters=parameters, version=version, with_headers=True
+    )
+    return body, headers
+
+
+def iter_pages(
+    call: "ApiCall",
+    *path: "str | int | UUID | Segment",
+    parameters: dict[str, int | str | bool] | None = None,
+    version: str | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Iterator[Any]:
+    """Yield the JSON body of every page of a continuation-token endpoint.
+
+    Many list endpoints return one page and announce the next one in the
+    ``x-ms-continuationtoken`` response header; the token is sent back as the
+    ``continuationToken`` query parameter.  This follows it until the header
+    is absent.  A throttled page (HTTP 429) is waited out and retried on its
+    own, honouring ``Retry-After``.
+
+    Args:
+        call: ApiCall to request from.
+        path: URL path segments, as for :meth:`ApiCall.get`.
+        parameters: Query parameters of the first page.
+        version: ``api-version``.
+        sleep: Wait function, replaceable in tests.
+
+    Yields:
+        The parsed JSON body of each page.
+    """
+    token: str | None = None
+    while True:
+        page_parameters = dict(parameters or {})
+        if token:
+            page_parameters["continuationToken"] = token
+        body, headers = _get_page(call, path, page_parameters, version, sleep)
+        yield body
+        token = headers.get(_CONTINUATION_HEADER)
+        if not token:
+            return
+
+
+def iter_skip_pages(
+    call: "ApiCall",
+    *path: "str | int | UUID | Segment",
+    parameters: dict[str, int | str | bool] | None = None,
+    version: str | None = None,
+    page_size: int = 100,
+    top_name: str = "$top",
+    skip_name: str = "$skip",
+    sleep: Callable[[float], None] = time.sleep,
+) -> Iterator[Any]:
+    """Yield the JSON body of every page of a ``$top``/``$skip`` endpoint.
+
+    Pages are requested with ``top_name=page_size`` and an increasing
+    ``skip_name`` until a page without items comes back.  Stopping on an empty
+    page (not on a short one) stays correct when the server caps the page size
+    below *page_size*.  A page identical to the previous one also ends the
+    listing: an endpoint that ignores the offset would otherwise repeat
+    forever.  Throttled pages (HTTP 429) are retried on their own.
+
+    Args:
+        call: ApiCall to request from.
+        path: URL path segments, as for :meth:`ApiCall.get`.
+        parameters: Query parameters sent with every page.
+        version: ``api-version``.
+        page_size: Items requested per page.
+        top_name: Name of the page-size parameter.
+        skip_name: Name of the offset parameter.
+        sleep: Wait function, replaceable in tests.
+
+    Yields:
+        The parsed JSON body of each non-empty page.
+    """
+    skip = 0
+    previous: Any = None
+    while True:
+        page_parameters = dict(parameters or {})
+        page_parameters[top_name] = page_size
+        page_parameters[skip_name] = skip
+        body, _ = _get_page(call, path, page_parameters, version, sleep)
+        items = body.get("value") if isinstance(body, dict) else None
+        if not items or body == previous:
+            # An empty page ends the listing; a page equal to the last one
+            # means the server ignores the offset, which would never end.
+            return
+        yield body
+        previous = body
+        skip += len(items)
+
+
+_HTTP_TOO_MANY_REQUESTS = 429
+_HTTP_SERVER_ERROR_MIN = 500
+_HTTP_SERVER_ERROR_MAX = 599
+_RETRYABLE_SERVER_STATUS = frozenset({502, 503, 504})
 _MAX_ATTEMPTS = 3
 _IDEMPOTENT_METHODS = frozenset({"GET", "PUT", "DELETE"})
 _TRANSIENT_ERRORS = (
@@ -518,23 +747,27 @@ class ApiCall(BaseModel):
             exc_class = _HTTP_EXCEPTION_MAP.get(
                 response.status_code, AzureDevOpsHttpError
             )
+            if exc_class is AzureDevOpsHttpError and (
+                _HTTP_SERVER_ERROR_MIN <= response.status_code <= _HTTP_SERVER_ERROR_MAX
+            ):
+                exc_class = AzureDevOpsServerError
             if exc_class is AzureDevOpsThrottledError:
-                retry_after_seconds = None
-                with suppress(ValueError, TypeError):
-                    retry_after_seconds = float(response.headers.get("Retry-After", ""))
+                retry_after_seconds = _parse_retry_after(
+                    response.headers.get("Retry-After")
+                )
                 raise AzureDevOpsThrottledError(
                     response.status_code,
                     error_message,
                     retry_after_seconds=retry_after_seconds,
                 ) from ex
             raise exc_class(response.status_code, error_message) from ex
+        if _is_login_redirect(response):
+            error_message = ApiCall._get_error_message(response)
+            raise AzureDevOpsAuthError(response.status_code, error_message)
         if raw:
             return response.content
         if not response.content:  # Handle b'' return values
             return None
-        if _is_login_redirect(response):
-            error_message = ApiCall._get_error_message(response)
-            raise AzureDevOpsAuthError(response.status_code, error_message)
         try:
             return response.json()
         except Exception as ex:
@@ -558,9 +791,13 @@ class ApiCall(BaseModel):
             The parsed API response, or a ``(body, headers)`` tuple when
             ``with_headers`` is set.
 
+        Raises:
+            AzureDevOpsServerError: If a 5xx persists (or is not retryable).
+
         Idempotent methods (GET, PUT, DELETE) are retried when the connection
-        is reset; POST and PATCH are sent exactly once because replaying them
-        could repeat a side effect that already happened.
+        is reset or the server answers 502, 503 or 504; POST and PATCH are
+        sent exactly once because replaying them could repeat a side effect that
+        already happened.
 
         A connection error that persists through every attempt propagates.
         """
@@ -591,8 +828,13 @@ class ApiCall(BaseModel):
             return (body, response.headers) if with_headers else body
 
         for _ in range(attempts - 1):
-            with suppress(*_TRANSIENT_ERRORS):
+            try:
                 return send()
+            except _TRANSIENT_ERRORS:
+                continue
+            except AzureDevOpsServerError as ex:
+                if ex.status_code not in _RETRYABLE_SERVER_STATUS:
+                    raise
         return send()
 
     def get(
@@ -701,10 +943,62 @@ class ApiCall(BaseModel):
         return ApiCall._request("DELETE", api_call, extra_headers=extra_headers)
 
 
+@dataclass(frozen=True)
+class RetryPolicy:
+    """How a session retries throttled requests.
+
+    HTTP 429 carries a ``Retry-After`` header, which is honoured (capped at
+    *max_delay*).  A 429 is retried for every method, because the request was
+    rejected before it did anything.  Connection errors that happen before a
+    request is sent are retried as well.  Read errors and gateway errors
+    (502/503/504) are *not* handled here: ``ApiCall`` itself retries those up
+    to three times for GET, PUT and DELETE, and never replays POST or PATCH.
+
+    Attributes:
+        max_retries: Retries per request (not counting the first attempt).
+        backoff_factor: Seconds for the first back-off; doubles each retry.
+        max_delay: Longest wait between two attempts, ``Retry-After``
+            included.
+    """
+
+    max_retries: int = 5
+    backoff_factor: float = 0.5
+    max_delay: float = 60.0
+
+
+def mount_retries(session: requests.Session, policy: RetryPolicy) -> requests.Session:
+    """Make *session* retry throttled requests according to *policy*.
+
+    Replaces the adapter for ``https://`` URLs.  With ``raise_on_status`` off,
+    an exhausted retry surfaces as the usual
+    :class:`~pyado.exceptions.AzureDevOpsThrottledError` (with
+    ``retry_after_seconds``), not as ``requests.exceptions.RetryError``.
+
+    Returns:
+        The same session.
+    """
+    options: dict[str, Any] = {
+        "total": policy.max_retries,
+        "read": 0,
+        "status_forcelist": (_HTTP_TOO_MANY_REQUESTS,),
+        "allowed_methods": None,
+        "backoff_factor": policy.backoff_factor,
+        "backoff_max": policy.max_delay,
+        "respect_retry_after_header": True,
+        "raise_on_status": False,
+    }
+    if "retry_after_max" in inspect.signature(Retry.__init__).parameters:
+        options["retry_after_max"] = policy.max_delay
+    session.mount("https://", HTTPAdapter(max_retries=Retry(**options)))
+    return session
+
+
 def get_session(
     pat: str | None = None,
     bearer_token: str | None = None,
     azure_credentials: "TokenCredential | None" = None,
+    *,
+    trust_env: bool = False,
 ) -> requests.Session:
     """Return a new session configured via :func:`_setup_session`.
 
@@ -714,6 +1008,8 @@ def get_session(
         bearer_token: Pre-acquired OAuth bearer token string.
         azure_credentials: Any azure-identity ``TokenCredential``.  A bearer
             token is acquired immediately using the ADO resource scope.
+        trust_env: Let ``requests`` read proxy, CA-bundle and netrc settings
+            from the environment.  Defaults to ``False``.
 
     Returns:
         A new requests.Session configured with the supplied credentials.
@@ -723,6 +1019,7 @@ def get_session(
         pat=pat,
         bearer_token=bearer_token,
         azure_credentials=azure_credentials,
+        trust_env=trust_env,
     )
 
 

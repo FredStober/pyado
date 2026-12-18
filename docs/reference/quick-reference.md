@@ -47,14 +47,21 @@ AzureDevOpsService(
     bearer_token: str | None = None,            # pre-acquired OAuth bearer token
     azure_credentials: TokenCredential | None = None,  # azure-identity credential
     session: requests.Session | None = None,    # custom SSL/trust-store session
+    trust_env: bool = False,                    # honour HTTPS_PROXY / REQUESTS_CA_BUNDLE / netrc
+    retries: RetryPolicy | None = None,         # retry HTTP 429 (Retry-After honoured)
 )
 ```
+
+Use it as a context manager (`with AzureDevOpsService(...) as svc:`) or call
+`svc.close()`; see [Sessions, paging, retries and errors](../guides/sessions-paging-and-errors.md).
 
 | Member | Signature | Description |
 |---|---|---|
 | `.org` | `-> Organization` | Organisation singleton (zero-cost after first call) |
 | `.api_call` | `-> ApiCall` | Org-level API call for direct `pyado.raw` use |
 | `.refresh()` | `-> None` | Clear all cached objects |
+| `.close()` | `-> None` | Close the HTTP session |
+| `.get_repository_by_url(url)` | `(str) -> Repository` | Resolve a web or clone URL (user info accepted) |
 
 ---
 
@@ -69,8 +76,34 @@ Obtained via `AzureDevOpsService.org`.
 | `.iter_projects()` | `-> Iterator[Project]` | Iterate all projects in the org |
 | `.get_connection_data()` | `-> ConnectionData` | Org metadata + authenticated user |
 | `.get_my_profile()` | `-> UserProfile` | Profile of the authenticated user |
-| `.get_identities(descriptors)` | `(list[str]) -> list[IdentityInfo]` | Resolve subject descriptors |
+| `.root_api_call` | `-> ApiCall` | Org root *without* `/_apis` (what the security functions expect) |
+| `.get_pull_request(pr_id)` | `(int) -> PullRequest` | Find a pull request by id without knowing its project |
+| `.get_identities(descriptors, *, strict=False)` | `(list[str]) -> dict[str, IdentityInfo]` | Subject descriptors -> identities, keyed by the requested descriptor |
+| `.get_identities_by_ids(ids, *, query_membership)` | `(list[str]) -> dict[str, IdentityInfo]` | By identity id, with `members` / `member_of` |
+| `.query_graph_users(query)` / `.query_graph_groups(query)` | `(str) -> list[GraphUser]` / `list[GraphGroup]` | Search by name or mail |
+| `.iter_group_members(descriptor)` / `.list_group_members(descriptor)` | `(str) -> Iterator[str]` / `list[str]` | Direct members of a group |
+| `.resolve_storage_keys(descriptors)` / `.resolve_subject_descriptors(keys)` | `(list[str]) -> dict[str, str]` | Convert between ACL storage keys and subject descriptors |
+| `.iter_security_namespaces()` / `.list_security_namespaces()` / `.get_security_namespace(name_or_id)` | `-> SecurityNamespace` | Security namespaces |
+| `.get/create/update/delete_notification_subscription(...)` | typed models | Notification subscriptions |
+| `.download_url(url)` / `.download_url_with_type(url)` | `(str) -> bytes` / `DownloadedContent` | Authenticated download of an ADO URL |
 | `.iter_graph_groups()` | `-> Iterator[GraphGroup]` | All graph groups in the org |
+
+---
+
+### `SecurityNamespace`
+
+From `Organization.get_security_namespace("Git Repositories")`.  **Properties**:
+`.id`, `.name`, `.actions` (name -> bit), `.info`, `.org`.
+
+| Method | Signature | Description |
+|---|---|---|
+| `.get_acl(token, *, include_extended_info=False)` | `-> NamespaceAcl \| None` | ACL at a token incl. `inherit_permissions` |
+| `.set_acl(token, aces, *, inherit_permissions=True)` | `-> None` | Replace the ACEs (two requests, not atomic) |
+| `.delete_acl(token)` | `-> None` | Delete the ACL at a token |
+
+Tokens: `Repository.security_token` (`Git Repositories`), `Pipeline.security_token`
+(`Build`), `Environment.security_token` (`Environment`), `Area.security_token`
+(`CSS`), `Iteration.security_token` (`Iteration`).
 
 ---
 
@@ -266,13 +299,16 @@ Obtained via `Project.get_repository` / `Project.iter_repositories`.
 | Method | Signature | Description |
 |---|---|---|
 | `.refresh()` | `-> None` | Re-fetch repository info |
+| `.security_token` | `-> str` | `Git Repositories` ACL token |
+| `.merge(source, target, *, comment, timeout, poll_interval)` | `-> GitMergeResponse` | Queue a merge and wait (`QUEUED`/`IN_PROGRESS` polled); `TimeoutError` on timeout |
+| `.check_merge_feasible(source, target)` | `-> bool` | `True` if the merge completes without conflicts |
 | `.get_pull_request(pull_request_id)` | `(int) -> PullRequest` | Single PR by ID |
 | `.iter_pull_requests(status, *, criteria)` | `-> Iterator[PullRequest]` | PRs with optional criteria |
 | `.create_pull_request(title, source_branch, target_branch, *, description, completion_options)` | `-> PullRequest` | Create new PR |
 | `.get_pr_for_commit(sha)` | `(str) -> PullRequest \| None` | First active PR whose source contains *sha* |
 | `.get_pr_for_branch(source_branch)` | `(str) -> PullRequest \| None` | First active PR for a source branch |
-| `.get_file_by_branch(path, branch)` | `(str, str) -> str` | File content at branch tip |
-| `.get_file_by_commit(path, commit)` | `(str, str) -> str` | File content at commit SHA |
+| `.get_file_by_branch(path, branch)` | `(str, str) -> str \| None` | File content at branch tip, `None` if absent |
+| `.get_file_by_commit(path, commit)` | `(str, str) -> str \| None` | File content at commit SHA, `None` if absent |
 | `.get_file_bytes_by_branch(path, branch)` | `-> bytes \| None` | Raw file bytes at branch tip |
 | `.get_file_bytes_at_commit(path, commit)` | `-> bytes \| None` | Raw file bytes at commit SHA |
 | `.iter_refs(name_filter, name_contains)` | `-> Iterator[GitRef]` | Git refs with optional filters |
@@ -310,7 +346,8 @@ Obtained via `Repository.get_pull_request`, `Repository.iter_pull_requests`,
 | `.target_branch` | `str \| None` | Target ref name |
 | `.description` | `str \| None` | PR description body |
 | `.created_by` | `str \| None` | Display name of the creator |
-| `.info` | `PullRequestListItem \| PullRequestCreated` | Raw PR data |
+| `.info` | `PullRequestListItem \| PullRequestResponse` | Raw PR data (list item or full resource) |
+| `.details` | `PullRequestResponse` | Full resource (`completion_options`, `is_draft` ...); fetched once for a list item |
 | `.api_call` | `ApiCall` | PR-level API call |
 | `.repo` | `Repository` | Parent repo - zero-cost |
 | `.project` | `Project` | Parent project - zero-cost |
@@ -487,7 +524,10 @@ Write progress into one build's timeline from outside the pipeline (agentless
 `InvokeRESTAPI` step).  See `usage.md` for a walkthrough.
 
 ```python
-TimelineSession.from_tokens(*, org_name, project_id, build_id, admin_token, system_token=None)
+TimelineSession.from_tokens(*, org_name, project_id, build_id, admin_token, system_token=None, admin_bearer=False)
+
+.iter_records() / .list_records() -> BuildRecordInfo   # the whole timeline, one request
+.close()                                  # also: with TimelineSession.from_tokens(...) as session
 
 .resolve_task(display_name) -> TimelineTarget
 .find(name, *, under=None) -> TimelineTarget
@@ -571,6 +611,11 @@ Obtained via `Project.iter_teams`, `Project.get_team`.
 | `.get_field_settings()` | `-> TeamFieldSettings` | Area paths plus the default path |
 | `.set_field_settings(settings)` | `(TeamFieldSettings) -> TeamFieldSettings` | Replace default and assigned area paths |
 | `.add_iteration(iteration_id)` | `-> None` | Assign an iteration to the team |
+| `.get_settings()` / `.update_settings(TeamSettingsPatch)` | `-> TeamSettings` | Bugs behaviour, working days, backlog visibility, default iteration |
+| `.list_boards()` | `-> list[BoardInfo]` | Boards of the team |
+| `.get_board_columns(board)` / `.set_board_columns(board, columns)` | `-> list[BoardColumn]` | Board columns |
+| `.get_board_rows(board)` / `.set_board_rows(board, rows)` | `-> list[BoardRow]` | Swimlanes |
+| `.get_card_settings(board)` / `.set_card_settings(board, settings)` | `-> CardSettings` | Card layout |
 | `.iter_members()` | `-> Iterator[TeamMember]` | Iterate team members |
 | `.list_members()` | `-> list[TeamMember]` | All team members as a list |
 
@@ -588,6 +633,9 @@ Obtained via `Project.get_iteration_node`, `Project.get_area_node`.
 |---|---|---|
 | `.iter_children()` | `-> Iterator[Iteration\|Area]` | Child nodes at next depth level |
 | `.refresh(depth)` | `-> None` | Re-fetch with optional depth |
+| `.update(name=, start_date=, finish_date=)` | Iteration only | Rename / change dates; `None` clears a date, the default `UNSET` leaves it; one date re-sends the other |
+| `.delete(*, reclassify_to=None)` | `-> None` | Delete; work items move to `reclassify_to` |
+| `.security_token` | `-> str` | Token for `CSS` / `Iteration` ACLs (one request per ancestor) |
 
 ---
 

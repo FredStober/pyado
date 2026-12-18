@@ -20,6 +20,7 @@ __all__ = [
     "ProjectVisibility",
     "get_project",
     "iter_projects",
+    "list_projects",
 ]
 
 ProjectName: TypeAlias = str

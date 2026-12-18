@@ -1242,8 +1242,11 @@ def _cherry_pick_response(
         {
             "cherryPickId": cp_id,
             "status": status.value,
-            "onto": "refs/heads/main",
-            "cherryPickRef": "refs/heads/cherry-pick-branch",
+            "parameters": {
+                "generatedRefName": "refs/heads/cherry-pick-branch",
+                "ontoRefName": "refs/heads/main",
+                "source": {"commitList": [{"commitId": "ab" * 20}]},
+            },
         }
     )
 
@@ -1253,8 +1256,11 @@ def _revert_response(status: GitRevertStatus, revert_id: int = 20) -> GitRevertR
         {
             "revertId": revert_id,
             "status": status.value,
-            "onto": "refs/heads/main",
-            "revertRef": "refs/heads/revert-branch",
+            "parameters": {
+                "generatedRefName": "refs/heads/revert-branch",
+                "ontoRefName": "refs/heads/main",
+                "source": {"commitList": [{"commitId": "ab" * 20}]},
+            },
         }
     )
 
@@ -1392,42 +1398,54 @@ class TestRepositoryMerge:
         mock_get.assert_not_called()
 
 
-class TestRepositoryCherryPick:
-    """Tests for start_cherry_pick and get_cherry_pick_status."""
+_COMMIT = "ab" * 20
 
-    def test_start_cherry_pick_returns_response(self) -> None:
+
+class TestRepositoryCherryPick:
+    """Tests for start_cherry_pick, get_cherry_pick_status and cherry_pick."""
+
+    def test_start_cherry_pick_sends_documented_body(self) -> None:
         repo = _make_repo()
         response = _cherry_pick_response(GitCherryPickStatus.QUEUED)
         with patch(
             "pyado.oop.repos.repository.raw.post_git_cherry_pick",
             return_value=response,
         ) as mock_post:
-            result = repo.start_cherry_pick("main", "cherry-pick-branch")
-        assert isinstance(result, GitCherryPickResponse)
+            result = repo.start_cherry_pick("main", "cp", commits=[_COMMIT])
         assert result.status == GitCherryPickStatus.QUEUED
-        request = mock_post.call_args.args[1]
-        assert request.onto == "refs/heads/main"
-        assert request.cherry_pick_ref == "refs/heads/cherry-pick-branch"
-
-    def test_start_cherry_pick_normalises_full_refs(self) -> None:
-        repo = _make_repo()
-        with patch(
-            "pyado.oop.repos.repository.raw.post_git_cherry_pick",
-            return_value=_cherry_pick_response(GitCherryPickStatus.QUEUED),
-        ) as mock_post:
-            repo.start_cherry_pick("refs/heads/main", "refs/heads/cherry-pick-branch")
-        request = mock_post.call_args.args[1]
-        assert request.onto == "refs/heads/main"
-        assert request.cherry_pick_ref == "refs/heads/cherry-pick-branch"
-
-    def test_start_cherry_pick_uses_repository_api_call(self) -> None:
-        repo = _make_repo()
-        with patch(
-            "pyado.oop.repos.repository.raw.post_git_cherry_pick",
-            return_value=_cherry_pick_response(GitCherryPickStatus.QUEUED),
-        ) as mock_post:
-            repo.start_cherry_pick("main", "cherry-pick-branch")
         assert mock_post.call_args.args[0] is repo.api_call
+        body = mock_post.call_args.args[1].model_dump(by_alias=True, exclude_none=True)
+        assert body == {
+            "generatedRefName": "refs/heads/cp",
+            "ontoRefName": "refs/heads/main",
+            "source": {"commitList": [{"commitId": _COMMIT}]},
+        }
+
+    def test_full_refs_are_kept_and_pull_request_source_is_supported(self) -> None:
+        repo = _make_repo()
+        with patch(
+            "pyado.oop.repos.repository.raw.post_git_cherry_pick",
+            return_value=_cherry_pick_response(GitCherryPickStatus.QUEUED),
+        ) as mock_post:
+            repo.start_cherry_pick(
+                "refs/heads/main", "refs/heads/cp", pull_request_id=9
+            )
+        request = mock_post.call_args.args[1]
+        assert request.onto_ref_name == "refs/heads/main"
+        assert request.generated_ref_name == "refs/heads/cp"
+        assert request.source.pull_request_id == 9
+
+    @pytest.mark.parametrize(
+        ("commits", "pull_request_id"), [(None, None), ([_COMMIT], 3)]
+    )
+    def test_exactly_one_source_is_required(
+        self, commits: list[str] | None, pull_request_id: int | None
+    ) -> None:
+        repo = _make_repo()
+        with pytest.raises(ValueError, match="either commits or pull_request_id"):
+            repo.start_cherry_pick(
+                "main", "cp", commits=commits, pull_request_id=pull_request_id
+            )
 
     def test_get_cherry_pick_status_returns_response(self) -> None:
         repo = _make_repo()
@@ -1440,43 +1458,84 @@ class TestRepositoryCherryPick:
         assert result.status == GitCherryPickStatus.COMPLETED
         mock_get.assert_called_once_with(repo.api_call, 10)
 
+    def test_cherry_pick_waits_through_in_progress(self) -> None:
+        repo = _make_repo()
+        polled = [
+            _cherry_pick_response(GitCherryPickStatus.IN_PROGRESS),
+            _cherry_pick_response(GitCherryPickStatus.COMPLETED),
+        ]
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_cherry_pick",
+                return_value=_cherry_pick_response(GitCherryPickStatus.QUEUED),
+            ),
+            patch(
+                "pyado.oop.repos.repository.raw.get_git_cherry_pick",
+                side_effect=polled,
+            ) as mock_get,
+            patch("pyado.oop.repos.repository.sleep"),
+        ):
+            result = repo.cherry_pick("main", "cp", commits=[_COMMIT])
+        assert result.status == GitCherryPickStatus.COMPLETED
+        assert mock_get.call_count == 2
+
+    def test_cherry_pick_times_out(self) -> None:
+        repo = _make_repo()
+        queued = _cherry_pick_response(GitCherryPickStatus.QUEUED)
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_cherry_pick",
+                return_value=queued,
+            ),
+            patch(
+                "pyado.oop.repos.repository.raw.get_git_cherry_pick",
+                return_value=queued,
+            ),
+            patch(
+                "pyado.oop.repos.repository.monotonic",
+                side_effect=[0.0, 0.0, 99.0],
+            ),
+            patch("pyado.oop.repos.repository.sleep"),
+            pytest.raises(TimeoutError, match="still"),
+        ):
+            repo.cherry_pick("main", "cp", commits=[_COMMIT], timeout=5.0)
+
+    def test_operation_without_id_is_not_polled(self) -> None:
+        repo = _make_repo()
+        no_id = GitCherryPickResponse.model_validate({"status": "queued"})
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_cherry_pick",
+                return_value=no_id,
+            ),
+            patch("pyado.oop.repos.repository.raw.get_git_cherry_pick") as mock_get,
+            patch(
+                "pyado.oop.repos.repository.monotonic",
+                side_effect=[0.0, 0.0, 99.0],
+            ),
+            patch("pyado.oop.repos.repository.sleep"),
+            pytest.raises(TimeoutError),
+        ):
+            repo.cherry_pick("main", "cp", commits=[_COMMIT], timeout=5.0)
+        mock_get.assert_not_called()
+
 
 class TestRepositoryRevert:
-    """Tests for start_revert and get_revert_status."""
+    """Tests for start_revert, get_revert_status and revert."""
 
-    def test_start_revert_returns_response(self) -> None:
+    def test_start_revert_sends_documented_body(self) -> None:
         repo = _make_repo()
-        response = _revert_response(GitRevertStatus.QUEUED)
         with patch(
             "pyado.oop.repos.repository.raw.post_git_revert",
-            return_value=response,
+            return_value=_revert_response(GitRevertStatus.QUEUED),
         ) as mock_post:
-            result = repo.start_revert("main", "revert-branch")
-        assert isinstance(result, GitRevertResponse)
+            result = repo.start_revert("main", "rv", commits=[_COMMIT])
         assert result.status == GitRevertStatus.QUEUED
-        request = mock_post.call_args.args[1]
-        assert request.onto == "refs/heads/main"
-        assert request.revert_ref == "refs/heads/revert-branch"
-
-    def test_start_revert_normalises_full_refs(self) -> None:
-        repo = _make_repo()
-        with patch(
-            "pyado.oop.repos.repository.raw.post_git_revert",
-            return_value=_revert_response(GitRevertStatus.QUEUED),
-        ) as mock_post:
-            repo.start_revert("refs/heads/main", "refs/heads/revert-branch")
-        request = mock_post.call_args.args[1]
-        assert request.onto == "refs/heads/main"
-        assert request.revert_ref == "refs/heads/revert-branch"
-
-    def test_start_revert_uses_repository_api_call(self) -> None:
-        repo = _make_repo()
-        with patch(
-            "pyado.oop.repos.repository.raw.post_git_revert",
-            return_value=_revert_response(GitRevertStatus.QUEUED),
-        ) as mock_post:
-            repo.start_revert("main", "revert-branch")
         assert mock_post.call_args.args[0] is repo.api_call
+        body = mock_post.call_args.args[1].model_dump(by_alias=True, exclude_none=True)
+        assert body["generatedRefName"] == "refs/heads/rv"
+        assert body["ontoRefName"] == "refs/heads/main"
+        assert body["source"] == {"commitList": [{"commitId": _COMMIT}]}
 
     def test_get_revert_status_returns_response(self) -> None:
         repo = _make_repo()
@@ -1488,3 +1547,106 @@ class TestRepositoryRevert:
             result = repo.get_revert_status(20)
         assert result.status == GitRevertStatus.COMPLETED
         mock_get.assert_called_once_with(repo.api_call, 20)
+
+    def test_revert_waits_for_completion(self) -> None:
+        repo = _make_repo()
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_revert",
+                return_value=_revert_response(GitRevertStatus.QUEUED),
+            ),
+            patch(
+                "pyado.oop.repos.repository.raw.get_git_revert",
+                return_value=_revert_response(GitRevertStatus.COMPLETED),
+            ),
+            patch("pyado.oop.repos.repository.sleep"),
+        ):
+            result = repo.revert("main", "rv", pull_request_id=4)
+        assert result.status == GitRevertStatus.COMPLETED
+
+
+class TestMergeWaiting:
+    """Tests for Repository.merge and the IN_PROGRESS handling."""
+
+    def test_merge_waits_through_in_progress(self) -> None:
+        repo = _make_repo()
+        responses = [
+            _merge_response(GitMergeStatus.IN_PROGRESS, op_id=3),
+            _merge_response(GitMergeStatus.COMPLETED, op_id=3),
+        ]
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_merge",
+                return_value=_merge_response(GitMergeStatus.QUEUED, op_id=3),
+            ) as mock_post,
+            patch(
+                "pyado.oop.repos.repository.raw.get_git_merge",
+                side_effect=responses,
+            ) as mock_get,
+            patch("pyado.oop.repos.repository.sleep"),
+        ):
+            result = repo.merge(_SHA_A, _SHA_B, comment="msg")
+        assert result.status == GitMergeStatus.COMPLETED
+        assert mock_get.call_count == 2
+        assert mock_post.call_args.args[1].comment == "msg"
+
+    def test_check_merge_feasible_true_after_in_progress(self) -> None:
+        repo = _make_repo()
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_merge",
+                return_value=_merge_response(GitMergeStatus.IN_PROGRESS, op_id=4),
+            ),
+            patch(
+                "pyado.oop.repos.repository.raw.get_git_merge",
+                return_value=_merge_response(GitMergeStatus.COMPLETED, op_id=4),
+            ),
+            patch("pyado.oop.repos.repository.sleep"),
+        ):
+            assert repo.check_merge_feasible(_SHA_A, _SHA_B) is True
+
+    def test_merge_returns_failed_response_with_message(self) -> None:
+        repo = _make_repo()
+        failed = GitMergeResponse.model_validate(
+            {
+                "status": "failed",
+                "mergeOperationId": 2,
+                "detailedStatus": {"failureMessage": "conflict"},
+            }
+        )
+        with patch(
+            "pyado.oop.repos.repository.raw.post_git_merge", return_value=failed
+        ):
+            result = repo.merge(_SHA_A, _SHA_B)
+        assert result.status == GitMergeStatus.FAILED
+        assert result.detailed_status.failure_message == "conflict"
+
+    def test_merge_times_out_while_in_progress(self) -> None:
+        repo = _make_repo()
+        running = _merge_response(GitMergeStatus.IN_PROGRESS, op_id=9)
+        with (
+            patch(
+                "pyado.oop.repos.repository.raw.post_git_merge", return_value=running
+            ),
+            patch("pyado.oop.repos.repository.raw.get_git_merge", return_value=running),
+            patch(
+                "pyado.oop.repos.repository.monotonic",
+                side_effect=[0.0, 0.0, 99.0],
+            ),
+            patch("pyado.oop.repos.repository.sleep"),
+            pytest.raises(TimeoutError, match="still"),
+        ):
+            repo.merge(_SHA_A, _SHA_B, timeout=10.0)
+
+    def test_get_file_missing_returns_none(self) -> None:
+        repo = _make_repo()
+        with patch(
+            "pyado.oop.repos.repository._git.get_file_content_at_branch",
+            return_value=None,
+        ):
+            assert repo.get_file_by_branch("/x") is None
+        with patch(
+            "pyado.oop.repos.repository._git.get_file_content_at_commit",
+            return_value=None,
+        ):
+            assert repo.get_file_by_commit("/x", "abc") is None

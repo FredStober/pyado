@@ -8,7 +8,7 @@ from typing import TypeAlias
 
 from pydantic import Field, model_validator
 
-from pyado.raw._core import AdoBaseModel, ApiCall
+from pyado.raw._core import AdoBaseModel, ApiCall, iter_pages
 
 __all__ = [
     "ApprovalCheckSettings",
@@ -169,13 +169,14 @@ def iter_environments(
     Yields:
         EnvironmentInfo for each environment in the project.
     """
-    result = project_api_call.get(
+    for page in iter_pages(
+        project_api_call,
         "distributedtask",
         "environments",
         version=_ENVIRONMENT_API_VERSION,
-    )
-    for item in result.get("value", []):
-        yield EnvironmentInfo.model_validate(item)
+    ):
+        for item in page.get("value", []):
+            yield EnvironmentInfo.model_validate(item)
 
 
 def get_environment(

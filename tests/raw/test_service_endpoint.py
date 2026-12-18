@@ -15,6 +15,7 @@ from pyado.raw import (
     ServiceEndpointCreateRequest,
     ServiceEndpointId,
     ServiceEndpointInfo,
+    ServiceEndpointProjectRef,
     ServiceEndpointProjectReference,
     ServiceEndpointUpdateRequest,
     delete_service_endpoint,
@@ -354,3 +355,20 @@ class TestPatchServiceEndpointShare:
             patch_service_endpoint_share(api_call, endpoint_id, [ref])
         called_url: str = mock_req.call_args.kwargs["url"]
         assert _ENDPOINT_ID in called_url
+
+
+class TestProjectReferenceBuilder:
+    @staticmethod
+    def test_for_project_builds_the_same_body_as_the_dict_form() -> None:
+        built = ServiceEndpointProjectReference.for_project(
+            _PROJECT_ID, "MyProject", "MyConnection", "desc"
+        )
+        parsed = ServiceEndpointProjectReference.model_validate(
+            {
+                "projectReference": {"id": _PROJECT_ID, "name": "MyProject"},
+                "name": "MyConnection",
+                "description": "desc",
+            }
+        )
+        assert built == parsed
+        assert isinstance(built.project_reference, ServiceEndpointProjectRef)

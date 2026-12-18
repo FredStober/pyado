@@ -81,13 +81,13 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.16.5 by `scripts/gen_agent_md.py`: 67 OOP names, 829 raw names, 549 names at the top level.
+Generated from pyado 0.17.0 by `scripts/gen_agent_md.py`: 68 OOP names, 880 raw names, 625 names at the top level.
 
 ---
 
 ## OOP classes
 
-48 classes.  Every class is importable from `pyado.oop` and from `pyado`.  Navigation back up the hierarchy is free (`build.project`, `pr.repo`, `wi.org`).
+49 classes.  Every class is importable from `pyado.oop` and from `pyado`.  Navigation back up the hierarchy is free (`build.project`, `pr.repo`, `wi.org`).
 
 ### AddFile
 
@@ -186,6 +186,7 @@ An Azure DevOps area classification node.
 |---|---|---|
 | `.info` | `ClassificationNode` | Raw node data captured at construction time. |
 | `.id` | `int` | Numeric node ID. |
+| `.security_token` | `str` | Security token of this node. |
 | `.name` | `str` | Node name (e.g. `"Team A"`). |
 | `.path` | `str \| None` | Full path as returned by the API (e.g. `"\\\\Proj\\\\Team A"`). |
 | `.children` | `list[Area]` | Child area nodes embedded in the API response. |
@@ -196,7 +197,7 @@ An Azure DevOps area classification node.
 |---|---|
 | `.refresh() -> None` | Discard cached area node info. |
 | `.update(name: str) -> None` | Rename this area node. |
-| `.delete() -> None` | Delete this area node. |
+| `.delete(*, reclassify_to: Area \| None = None) -> None` | Delete this area node. |
 | `.create_child(name: str) -> Area` | Create a child area node under this node. |
 
 ### AzureDevOpsService
@@ -211,6 +212,7 @@ Entry point and central object cache for the pyado OOP API.
 
 | Method | Description |
 |---|---|
+| `.close() -> None` | Close the underlying HTTP session. |
 | `.get_pull_request_by_url(url: str, pull_request_id: int \| None = None) -> PullRequest` | Return a PullRequest resolved from a URL. |
 | `.get_repository_by_url(url: str) -> Repository` | Return a Repository resolved from its web URL. |
 | `.get_work_item_by_url(url: str, work_item_id: int \| None = None) -> WorkItem` | Return a WorkItem resolved from a URL. |
@@ -360,7 +362,7 @@ An Azure DevOps git commit.
 | Method | Description |
 |---|---|
 | `.refresh(search_criteria: GitCommitSearchCriteria \| None = None) -> None` | Discard cached commit info. |
-| `.get_file(path: str) -> str` | Return the content of a file at this commit. |
+| `.get_file(path: str) -> str \| None` | Return the content of a file at this commit. |
 | `.iter_changes() -> Iterator[GitCommitChange]` | Iterate over files changed by this commit. |
 | `.get_pull_request() -> PullRequest \| None` | Return the first active PR whose source branch contains this commit. |
 | `.list_statuses() -> list[GitStatus]` | Return the CI statuses attached to this commit. |
@@ -409,6 +411,7 @@ An Azure DevOps pipeline environment.
 |---|---|---|
 | `.info` | `EnvironmentInfo` | Environment data captured at construction time. |
 | `.id` | `int` | Numeric environment ID. |
+| `.security_token` | `str` | Security token of this environment (`Environments/{project}/{id}`). |
 | `.name` | `str` | Environment name (e.g. `"production"`). |
 | `.description` | `str` | Environment description. |
 | `.api_call` | `ApiCall` | Environment-level API call for direct use with pyado.raw functions. |
@@ -432,6 +435,7 @@ An Azure DevOps iteration classification node.
 |---|---|---|
 | `.info` | `ClassificationNode` | Raw node data captured at construction time. |
 | `.id` | `int` | Numeric node ID. |
+| `.security_token` | `str` | Security token of this node. |
 | `.name` | `str` | Node name (e.g. `"Sprint 1"`). |
 | `.path` | `str \| None` | Full path as returned by the API (e.g. `"\\\\Proj\\\\Sprint 1"`). |
 | `.start_date` | `date \| None` | Iteration start date, or `None` if not set. |
@@ -443,8 +447,8 @@ An Azure DevOps iteration classification node.
 | Method | Description |
 |---|---|
 | `.refresh() -> None` | Discard cached iteration node info. |
-| `.update(*, name: str \| None = None, start_date: date \| None = None, finish_date: date \| None = None) -> None` | Update the name and/or dates of this iteration node. |
-| `.delete() -> None` | Delete this iteration node. |
+| `.update(*, name: str \| None = None, start_date: date \| Unset \| None = 'unset', finish_date: date \| Unset \| None = 'unset') -> None` | Update the name and/or dates of this iteration node. |
+| `.delete(*, reclassify_to: Iteration \| None = None) -> None` | Delete this iteration node. |
 | `.create_child(name: str) -> Iteration` | Create a child iteration node under this node. |
 | `.add_to_team(team: Team) -> None` | Assign this iteration node to a team. |
 
@@ -471,18 +475,31 @@ The Azure DevOps organisation scope.
 |---|---|---|
 | `.name` | `str` | Organisation name (the `{org}` slug in `dev.azure.com/{org}`). |
 | `.api_call` | `ApiCall` | Organisation-level API call for direct use with pyado.raw functions. |
+| `.root_api_call` | `ApiCall` | Organisation root call *without* the `/_apis` suffix. |
 | `.search` | `OrganizationSearch` | Org-wide search (code, work items, wiki, packages). |
 
 | Method | Description |
 |---|---|
 | `.get_project(name: str) -> Project` | Return a wrapper for a project by name, fetching details from the API. |
+| `.get_pull_request(pr_id: int) -> PullRequest` | Return a pull request by id without knowing its project. |
 | `.iter_projects() -> Iterator[Project]` | Iterate over all projects in the organisation. |
 | `.get_connection_data() -> ConnectionData` | Return connection metadata for this organisation. |
 | `.get_my_profile() -> UserProfile` | Return the profile of the currently authenticated user. |
 | `.iter_my_personal_access_tokens() -> Iterator[PersonalAccessToken]` | Iterate over the personal access tokens of the authenticated user. |
 | `.list_my_personal_access_tokens() -> list[PersonalAccessToken]` | Return the personal access tokens of the authenticated user. |
 | `.download_url(url: str) -> bytes` | Download an absolute Azure DevOps URL with the service credentials. |
-| `.get_identities(descriptors: list[str]) -> list[IdentityInfo]` | Return identity info for a list of subject descriptors. |
+| `.download_url_with_type(url: str) -> DownloadedContent` | Download an Azure DevOps URL and keep the reported media type. |
+| `.get_identities(descriptors: list[str], *, strict: bool = False) -> dict[str, IdentityInfo]` | Return identity info for a list of subject descriptors. |
+| `.iter_group_members(group_descriptor: str) -> Iterator[str]` | Iterate over the direct members of a group. |
+| `.list_group_members(group_descriptor: str) -> list[str]` | Return the direct members of a group as a list. |
+| `.get_identities_by_ids(identity_ids: list[str], *, query_membership: IdentityMembership = 'Direct') -> dict[str, IdentityInfo]` | Look up identities by id, with their memberships. |
+| `.query_graph_users(query: str) -> list[GraphUser]` | Search users by name, mail address or principal name. |
+| `.query_graph_groups(query: str) -> list[GraphGroup]` | Search groups by name. |
+| `.resolve_storage_keys(subject_descriptors: list[str]) -> dict[str, str]` | Convert subject descriptors (`aad.`, `vssgp.`) to storage keys. |
+| `.resolve_subject_descriptors(storage_keys: list[str]) -> dict[str, str]` | Convert ACL storage keys back to subject descriptors. |
+| `.iter_security_namespaces() -> Iterator[SecurityNamespace]` | Iterate over all security namespaces. |
+| `.list_security_namespaces() -> list[SecurityNamespace]` | Return all security namespaces as a list. |
+| `.get_security_namespace(name_or_id: str) -> SecurityNamespace` | Return a security namespace by name (case-insensitive) or GUID. |
 | `.iter_graph_groups() -> Iterator[GraphGroup]` | Iterate over all graph groups in the organisation. |
 | `.list_projects() -> list[Project]` | Return all projects in this organisation as a list. |
 | `.list_graph_groups() -> list[GraphGroup]` | Return all graph groups in this organisation as a list. |
@@ -491,6 +508,10 @@ The Azure DevOps organisation scope.
 | `.list_agent_pools() -> list[AgentPool]` | Return all agent pools in the organisation as a list. |
 | `.iter_notification_subscriptions() -> Iterator[NotificationSubscription]` | Iterate over all notification subscriptions in this organisation. |
 | `.list_notification_subscriptions() -> list[NotificationSubscription]` | Return all notification subscriptions as a list. |
+| `.get_notification_subscription(subscription_id: str) -> NotificationSubscription` | Return one notification subscription. |
+| `.create_notification_subscription(subscription: NotificationSubscriptionCreate) -> NotificationSubscription` | Create a notification subscription. |
+| `.update_notification_subscription(subscription_id: str, update: NotificationSubscriptionUpdate) -> NotificationSubscription` | Change a notification subscription (`None` fields are kept). |
+| `.delete_notification_subscription(subscription_id: str) -> None` | Delete a notification subscription. |
 | `.iter_hook_subscriptions() -> Iterator[HookSubscriptionInfo]` | Iterate over all service-hooks subscriptions in this organisation. |
 | `.list_hook_subscriptions() -> list[HookSubscriptionInfo]` | Return all service-hooks subscriptions as a list. |
 | `.get_hook_subscription(subscription_id: UUID) -> HookSubscriptionInfo` | Fetch a single service-hooks subscription by ID. |
@@ -537,6 +558,7 @@ An Azure DevOps pipeline resource (Pipelines v2).
 |---|---|---|
 | `.id` | `int` | Numeric pipeline ID - always known, no API call. |
 | `.name` | `str` | Pipeline name - always known, no API call. |
+| `.security_token` | `str` | Security token of this pipeline (`{project}/{pipeline id}`). |
 | `.info` | `PipelineInfo` | Full pipeline data (lazy-fetched on first access if not supplied). |
 | `.api_call` | `ApiCall` | Project-level API call for direct use with pyado.raw functions. |
 | `.project` | `Project` | Project this pipeline belongs to - zero-cost. |
@@ -806,6 +828,7 @@ The Repos section of a project.
 | `.iter_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None) -> Iterator[PullRequest]` | Iterate over pull requests across all repositories in the project. |
 | `.iter_active_prs(*, expand: str \| None = None) -> Iterator[PullRequest]` | Iterate over all active pull requests in the project. |
 | `.get_pull_request(pr_id: int, repo_id: UUID \| None = None) -> PullRequest` | Return a PR wrapper by ID. |
+| `.wrap_pull_request(info: PullRequestResponse) -> PullRequest` | Wrap an already-fetched pull request without another PR request. |
 | `.list_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None) -> list[PullRequest]` | Return all pull requests in the project as a list. |
 | `.list_active_prs(*, expand: str \| None = None) -> list[PullRequest]` | Return all active pull requests in the project as a list. |
 | `.iter_branches(repo_name: str) -> Iterator[Branch]` | Iterate over branches in a named repository. |
@@ -847,6 +870,7 @@ An Azure DevOps pull request resource.
 | Property | Type | Description |
 |---|---|---|
 | `.info` | `PullRequestListItem \| PullRequestResponse` | PR data captured at construction time (or last refresh). |
+| `.details` | `PullRequestResponse` | Full pull request data (`completion_options`, `is_draft`, ...). |
 | `.id` | `int` | Numeric pull request ID. |
 | `.title` | `str \| None` | Pull request title. |
 | `.status` | `PullRequestStatus \| None` | Pull request lifecycle status (e.g. `"active"`, `"completed"`). |
@@ -891,6 +915,7 @@ An Azure DevOps pull request resource.
 | `.iter_work_item_ids(*, top: int = 10000) -> Iterator[int]` | Iterate over work item IDs linked to the pull request. |
 | `.iter_work_items() -> Iterator[WorkItem]` | Iterate over work items linked to the pull request. |
 | `.iter_iterations() -> Iterator[PullRequestIterationRecord]` | Iterate over the push iterations of this pull request. |
+| `.iter_iteration_changes(iteration_id: int) -> Iterator[PullRequestIterationChange]` | Iterate over the file changes of an iteration, page by page. |
 | `.get_iteration_changes(iteration_id: int) -> list[PullRequestIterationChange]` | Return the file changes introduced by a specific PR iteration. |
 | `.iter_files_changed() -> Iterator[PullRequestIterationChange]` | Iterate over files changed in this pull request. |
 | `.enable_auto_complete(identity_id: str \| None = None, *, completion_options: PullRequestCompletionOptions \| None = None) -> None` | Enable auto-complete on the pull request. |
@@ -923,6 +948,7 @@ An Azure DevOps Git repository resource.
 |---|---|---|
 | `.info` | `RepositoryInfo` | Repository data captured at construction time (or last refresh). |
 | `.id` | `UUID` | Repository UUID. |
+| `.security_token` | `str` | Security token of this repository (`repoV2/{project}/{repo}`). |
 | `.name` | `str` | Repository name. |
 | `.default_branch` | `str \| None` | Default branch name (e.g. `"refs/heads/main"`), or `None` if unset. |
 | `.web_url` | `Annotated[HttpUrl, UrlConstraints(max_length=2048, allowed_schemes=['https'], host_required=None, default_host=None, default_port=None, default_path=None, preserve_empty_path=None)]` | Web URL of the repository in the ADO portal. |
@@ -936,8 +962,8 @@ An Azure DevOps Git repository resource.
 | `.get_pull_request(pull_request_id: int) -> PullRequest` | Return a wrapper for a specific pull request. |
 | `.iter_pull_requests(status: PullRequestStatus \| None = None, *, criteria: PullRequestSearchCriteria \| None = None, expand: str \| None = None) -> Iterator[PullRequest]` | Iterate over pull requests in this repository. |
 | `.create_pull_request(title: str, source_branch: str, target_branch: str, *, description: str \| None = None, completion_options: PullRequestCompletionOptions \| None = None) -> PullRequest` | Create a new pull request in this repository. |
-| `.get_file_by_branch(path: str, branch: str \| None = None) -> str` | Return the content of a file from the tip of a branch. |
-| `.get_file_by_commit(path: str, commit: str) -> str` | Return the content of a file at a specific commit. |
+| `.get_file_by_branch(path: str, branch: str \| None = None) -> str \| None` | Return the content of a file from the tip of a branch. |
+| `.get_file_by_commit(path: str, commit: str) -> str \| None` | Return the content of a file at a specific commit. |
 | `.get_file_bytes_by_branch(path: str, branch: str \| None = None) -> bytes \| None` | Return the raw bytes of a file from the tip of a branch. |
 | `.get_file_bytes_by_commit(path: str, commit: str) -> bytes \| None` | Return the raw bytes of a file at a specific commit. |
 | `.iter_refs(name_filter: str \| None = None, name_contains: str \| None = None) -> Iterator[GitRef]` | Iterate over git refs in the repository. |
@@ -994,11 +1020,14 @@ An Azure DevOps Git repository resource.
 | `.list_commits_by_tag(tag: str, *, item_path: str \| None = None, top: int \| None = None) -> list[Commit]` | Return commits reachable from a tagged version as a list. |
 | `.start_merge(source: str, target: str, *, comment: str \| None = None) -> GitMergeResponse` | Queue a merge of two commits and return immediately. |
 | `.get_merge_status(merge_operation_id: int) -> GitMergeResponse` | Return the current status of a queued merge operation. |
+| `.merge(source: str, target: str, *, comment: str \| None = None, timeout: float = 10.0, poll_interval: float = 0.5) -> GitMergeResponse` | Queue a merge of two commits and wait for its terminal status. |
 | `.check_merge_feasible(source: str, target: str, *, timeout: float = 10.0, poll_interval: float = 0.5) -> bool` | Return True if *source* can be merged into *target* without conflicts. |
-| `.start_cherry_pick(onto: str, cherry_pick_ref: str) -> GitCherryPickResponse` | Queue a cherry-pick and return immediately. |
+| `.start_cherry_pick(onto: str, new_branch: str, *, commits: list[str] \| None = None, pull_request_id: int \| None = None) -> GitCherryPickResponse` | Queue a cherry-pick and return immediately. |
 | `.get_cherry_pick_status(cherry_pick_id: int) -> GitCherryPickResponse` | Return the current status of a queued cherry-pick operation. |
-| `.start_revert(onto: str, revert_ref: str) -> GitRevertResponse` | Queue a revert and return immediately. |
+| `.cherry_pick(onto: str, new_branch: str, *, commits: list[str] \| None = None, pull_request_id: int \| None = None, timeout: float = 30.0, poll_interval: float = 0.5) -> GitCherryPickResponse` | Cherry-pick and wait until the operation has finished. |
+| `.start_revert(onto: str, new_branch: str, *, commits: list[str] \| None = None, pull_request_id: int \| None = None) -> GitRevertResponse` | Queue a revert and return immediately. |
 | `.get_revert_status(revert_id: int) -> GitRevertResponse` | Return the current status of a queued revert operation. |
+| `.revert(onto: str, new_branch: str, *, commits: list[str] \| None = None, pull_request_id: int \| None = None, timeout: float = 30.0, poll_interval: float = 0.5) -> GitRevertResponse` | Revert and wait until the operation has finished. |
 
 ### SecureFile
 
@@ -1017,6 +1046,24 @@ An Azure DevOps secure file resource.
 |---|---|
 | `.refresh() -> None` | Discard cached secure file info. |
 | `.delete() -> None` | Delete this secure file from the project. |
+
+### SecurityNamespace
+
+A security namespace (`Git Repositories`, `Build`, `CSS` ...).
+
+| Property | Type | Description |
+|---|---|---|
+| `.info` | `SecurityNamespaceInfo` | Namespace data as returned by the API. |
+| `.id` | `str` | Namespace GUID. |
+| `.name` | `str` | Namespace name. |
+| `.actions` | `dict[str, int]` | Permission name -> bit value. |
+| `.org` | `Organization` | Organisation this namespace belongs to. |
+
+| Method | Description |
+|---|---|
+| `.get_acl(token: str, *, include_extended_info: bool = False) -> NamespaceAcl \| None` | Return the ACL stored at *token*, including `inheritPermissions`. |
+| `.set_acl(token: str, aces: list[AceEntry], *, inherit_permissions: bool = True) -> None` | Replace all ACEs at *token* (see `pyado.raw.post_namespace_acl`). |
+| `.delete_acl(token: str) -> None` | Delete the ACL stored at *token*. |
 
 ### ServiceEndpoint
 
@@ -1102,6 +1149,15 @@ An Azure DevOps team within a project.
 | `.set_field_settings(settings: TeamFieldSettings) -> TeamFieldSettings` | Replace the team's default area path and assigned area paths. |
 | `.add_iteration(iteration_id: UUID) -> None` | Assign an existing iteration node to this team. |
 | `.remove_iteration(iteration_id: UUID) -> None` | Remove an iteration from this team's sprint backlog. |
+| `.get_settings() -> TeamSettings` | Return the team settings (bugs behaviour, working days, ...). |
+| `.update_settings(patch: TeamSettingsPatch) -> TeamSettings` | Change team settings; fields left as `None` are not touched. |
+| `.list_boards() -> list[BoardInfo]` | Return the boards (one per backlog level) of this team. |
+| `.get_board_columns(board: str) -> list[BoardColumn]` | Return the columns of a board. |
+| `.set_board_columns(board: str, columns: list[BoardColumn]) -> list[BoardColumn]` | Replace all columns of a board. |
+| `.get_board_rows(board: str) -> list[BoardRow]` | Return the swimlanes of a board. |
+| `.set_board_rows(board: str, rows: list[BoardRow]) -> list[BoardRow]` | Replace all swimlanes of a board. |
+| `.get_card_settings(board: str) -> CardSettings` | Return the card layout of a board. |
+| `.set_card_settings(board: str, settings: CardSettings) -> CardSettings` | Replace the card layout of a board. |
 | `.iter_members() -> Iterator[TeamMember]` | Iterate over all members of this team. |
 | `.list_sprint_iterations(*, timeframe_filter: SprintIterationTimeframe \| None = None) -> list[SprintIterationInfo]` | Return all sprint iterations for this team as a list. |
 | `.list_members() -> list[TeamMember]` | Return all members of this team as a list. |
@@ -1147,7 +1203,7 @@ One test run of a build (a row group of the build's **Tests** tab).
 | Method | Description |
 |---|---|
 | `.refresh() -> None` | Re-read the run, including its counters, from the API. |
-| `.add_results(results: list[TestResultCreate], *, read_back: bool = True) -> list['TestResult'] \| list[TestResultRef]` | Add results to the run; `read_back=False` skips the per-result GET and returns only the references. |
+| `.add_results(results: list[TestResultCreate], *, read_back: bool = True) -> list['TestResult'] \| list[TestResultRef]` | Add results to the run. |
 | `.complete() -> None` | Close the run (state `Completed`). |
 | `.update(update: TestRunUpdate) -> None` | Update the run (state, comment, completion date) and re-read it. |
 | `.delete() -> None` | Delete the run with its results. |
@@ -1168,8 +1224,11 @@ Write progress into one build's timeline from outside the pipeline.
 
 | Method | Description |
 |---|---|
-| `.from_tokens(*, org_name: str, project_id: UUID, build_id: int, admin_token: str, system_token: str \| None = None) -> TimelineSession` | Create a session from an admin token and an optional System token. |
+| `.from_tokens(*, org_name: str, project_id: UUID, build_id: int, admin_token: str, system_token: str \| None = None, admin_bearer: bool = False) -> TimelineSession` | Create a session from an admin token and an optional System token. |
 | `.iter_previous_attempt_records(record: BuildRecordInfo, *, attempt: int \| None = None) -> Iterator[BuildRecordInfo]` | Read the records of an earlier attempt of a retried record. |
+| `.iter_records() -> Iterator[BuildRecordInfo]` | Iterate over the whole timeline of the build (one request). |
+| `.list_records() -> list[BuildRecordInfo]` | Read the whole timeline (one request). |
+| `.close() -> None` | Close the HTTP sessions of both credentials. |
 | `.plan_id() -> UUID` | Return the plan (= timeline) id of the build. |
 | `.resolve_task(display_name: str) -> TimelineTarget` | Find the step's own timeline record by its display name. |
 | `.find(name: str, *, under: TimelineTarget \| None = None) -> TimelineTarget` | Find a record by name, optionally below a parent (stateless re-attach). |
@@ -1179,9 +1238,9 @@ Write progress into one build's timeline from outside the pipeline.
 | `.record_id(key: str, *, attempt: int \| None = None) -> UUID` | Derive a stable record id from a key. |
 | `.batch() -> Generator[None]` | Send all writes made inside the block as one request. |
 | `.refresh_native() -> None` | Discard the cached native-record snapshot. |
-| `.create_job(name: str, *, under: TimelineTarget, key: str \| None = None, attempt: int \| None = None, state: BuildRecordState = 'inProgress', icon: StatusIcon \| str \| None = None, order: int \| None = None) -> TimelineTarget` | Create a virtual job. |
-| `.create_task(name: str, *, under: TimelineTarget, key: str \| None = None, attempt: int \| None = None, state: BuildRecordState = 'inProgress', icon: StatusIcon \| str \| None = None, order: int \| None = None) -> TimelineTarget` | Create a virtual task below a Job or another Task. |
-| `.set_state(target: TimelineTarget, *, state: BuildRecordState \| None = None, result: BuildRecordResult \| None = None, percent: int \| None = None) -> None` | Update a record's state, result or progress. |
+| `.create_job(name: str, *, under: TimelineTarget, key: str \| None = None, attempt: int \| None = None, state: BuildRecordState = 'inProgress', icon: StatusIcon \| str \| None = None, order: int \| None = None, user_data: str \| None = None) -> TimelineTarget` | Create a virtual job. |
+| `.create_task(name: str, *, under: TimelineTarget, key: str \| None = None, attempt: int \| None = None, state: BuildRecordState = 'inProgress', icon: StatusIcon \| str \| None = None, order: int \| None = None, user_data: str \| None = None) -> TimelineTarget` | Create a virtual task below a Job or another Task. |
+| `.set_state(target: TimelineTarget, *, state: BuildRecordState \| None = None, result: BuildRecordResult \| None = None, percent: int \| None = None, user_data: str \| None = None) -> None` | Update a record's state, result, progress or user data. |
 | `.finish(target: TimelineTarget, result: BuildRecordResult = 'succeeded') -> None` | Mark a record completed with *result*. |
 | `.report_issues(target: TimelineTarget, issues: list[BuildIssue]) -> None` | Set a record's issues, which feed the Errors and Warnings tabs. |
 | `.feed(step: TimelineTarget, lines: str) -> None` | Send lines to the live console of the step's job. |
@@ -1243,7 +1302,7 @@ An Azure DevOps work item resource.
 | Property | Type | Description |
 |---|---|---|
 | `.info` | `WorkItemInfo` | Work item data captured at construction time (or last refresh). |
-| `.id` | `int` | Numeric work item ID. |
+| `.id` | `int` | Numeric work item ID (known from construction, no request). |
 | `.title` | `str \| None` | Value of the `System.Title` field, or `None` if absent. |
 | `.state` | `str \| None` | Value of the `System.State` field, or `None` if absent. |
 | `.type` | `str \| None` | Value of the `System.WorkItemType` field, or `None` if absent. |
@@ -1356,25 +1415,26 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Raw functions
 
-400 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
+410 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
 
 ### `_core/_core`
 
 | Function | Description |
 |---|---|
-| `get_session(pat: str \| None = None, bearer_token: str \| None = None, azure_credentials: TokenCredential \| None = None) -> Session` | Return a new session configured via `_setup_session`. |
+| `get_session(pat: str \| None = None, bearer_token: str \| None = None, azure_credentials: TokenCredential \| None = None, *, trust_env: bool = False) -> Session` | Return a new session configured via `_setup_session`. |
+| `mount_retries(session: Session, policy: RetryPolicy) -> Session` | Make *session* retry throttled requests according to *policy*. |
 
 ### `boards/board`
 
 | Function | Description |
 |---|---|
-| `get_board_columns(team_api: ApiCall, board_id: str) -> list[dict[str, Any]]` | Return the column definitions for a board. |
-| `get_board_rows(team_api: ApiCall, board_id: str) -> list[dict[str, Any]]` | Return the swimlane (row) definitions for a board. |
-| `get_boards(team_api: ApiCall) -> list[dict[str, Any]]` | Return all boards visible to the team. |
-| `get_card_settings(team_api: ApiCall, board_id: str) -> dict[str, Any]` | Return the card settings for a board. |
-| `put_board_columns(team_api: ApiCall, board_id: str, columns: list[dict[str, Any]]) -> list[dict[str, Any]]` | Replace all column definitions on a board. |
-| `put_board_rows(team_api: ApiCall, board_id: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]` | Replace all swimlane (row) definitions on a board. |
-| `put_card_settings(team_api: ApiCall, board_id: str, settings: dict[str, Any]) -> dict[str, Any]` | Replace card settings on a board. |
+| `get_board_columns(team_api: ApiCall, board_id: str) -> list[BoardColumn]` | Return the column definitions for a board. |
+| `get_board_rows(team_api: ApiCall, board_id: str) -> list[BoardRow]` | Return the swimlane (row) definitions for a board. |
+| `get_boards(team_api: ApiCall) -> list[BoardInfo]` | Return all boards visible to the team. |
+| `get_card_settings(team_api: ApiCall, board_id: str) -> CardSettings` | Return the card settings for a board. |
+| `put_board_columns(team_api: ApiCall, board_id: str, columns: list[BoardColumn]) -> list[BoardColumn]` | Replace all column definitions on a board. |
+| `put_board_rows(team_api: ApiCall, board_id: str, rows: list[BoardRow]) -> list[BoardRow]` | Replace all swimlane (row) definitions on a board. |
+| `put_card_settings(team_api: ApiCall, board_id: str, settings: CardSettings) -> CardSettings` | Replace card settings on a board. |
 
 ### `boards/team`
 
@@ -1390,10 +1450,10 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 | Function | Description |
 |---|---|
-| `get_team_iterations(team_api: ApiCall) -> list[dict[str, Any]]` | Return the list of iterations the team subscribes to. |
-| `get_team_settings(team_api: ApiCall) -> dict[str, Any]` | Return the team settings for the given team. |
+| `get_team_iterations(team_api: ApiCall) -> list[SprintIterationInfo]` | Return the list of iterations the team subscribes to. |
+| `get_team_settings(team_api: ApiCall) -> TeamSettings` | Return the team settings for the given team. |
 | `patch_team_field_values(team_api: ApiCall, settings: TeamFieldSettings) -> TeamFieldSettings` | Update team field values (area-path assignments) via PATCH. |
-| `patch_team_settings(team_api: ApiCall, body: dict[str, Any]) -> dict[str, Any]` | Update team settings via PATCH. |
+| `patch_team_settings(team_api: ApiCall, patch: TeamSettingsPatch) -> TeamSettings` | Update team settings via PATCH. |
 
 ### `boards/test_plan`
 
@@ -1417,7 +1477,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 | Function | Description |
 |---|---|
-| `delete_classification_node(project_api_call: ApiCall, path: str \| None, *, node_type: ClassificationNodeUrlType) -> None` | Delete a classification node (iteration or area). |
+| `delete_classification_node(project_api_call: ApiCall, path: str \| None, *, node_type: ClassificationNodeUrlType, reclassify_id: int \| None = None) -> None` | Delete a classification node (iteration or area). |
 | `delete_team_iteration(team_api_call: ApiCall, iteration_id: UUID) -> None` | Remove an iteration from a team's sprint backlog. |
 | `delete_work_item(work_item_api_call: ApiCall, *, destroy: bool = False) -> None` | Delete a work item (soft by default, permanently with `destroy`). |
 | `delete_work_item_comment(work_item_api_call: ApiCall, comment_id: int) -> None` | Delete a comment from a work item. |
@@ -1472,6 +1532,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | Function | Description |
 |---|---|
 | `get_ado_url_bytes(session: Session, url: str) -> bytes` | Download an absolute Azure DevOps URL using the authenticated session. |
+| `get_ado_url_content(session: Session, url: str) -> DownloadedContent` | Download an Azure DevOps URL and report its media type. |
 
 ### `core/identity`
 
@@ -1479,7 +1540,8 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 |---|---|
 | `delete_graph_membership(vssps_call: ApiCall, subject_descriptor: str, container_descriptor: str) -> None` | Remove a user (or group) from a group. |
 | `get_graph_user(vssps_call: ApiCall, descriptor: str) -> GraphUser` | Return a single graph user by subject descriptor. |
-| `get_identities(vssps_call: ApiCall, descriptors: list[str]) -> list[IdentityInfo]` | Look up one or more identities by subject descriptor. |
+| `get_identities(vssps_call: ApiCall, descriptors: list[str], *, strict: bool = False) -> dict[str, IdentityInfo]` | Look up identities by subject descriptor. |
+| `get_identities_by_ids(vssps_call: ApiCall, identity_ids: list[str], *, query_membership: IdentityMembership = 'None') -> dict[str, IdentityInfo]` | Look up identities by identity id, optionally with their memberships. |
 | `get_vssps_api_call(session: Session, org_name: str) -> ApiCall` | Construct an API call targeting the vssps service for an organisation. |
 | `iter_graph_groups(vssps_call: ApiCall) -> Iterator[GraphGroup]` | Iterate over all graph groups in the organisation. |
 | `iter_graph_memberships(vssps_call: ApiCall, descriptor: str) -> Iterator[str]` | Iterate over the member descriptors of a group (direction=Down). |
@@ -1494,6 +1556,8 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `patch_user_entitlement(vssps_call: ApiCall, user_id: UUID, access_level: AccessLevel) -> UserEntitlement` | Update the access level for an existing user entitlement. |
 | `post_user_entitlement(vssps_call: ApiCall, request: UserEntitlementCreateRequest) -> UserEntitlement` | Add a user to the organisation with an access level. |
 | `put_graph_membership(vssps_call: ApiCall, subject_descriptor: str, container_descriptor: str) -> GraphMembership` | Add a user (or group) to a group. |
+| `query_graph_groups(vssps_call: ApiCall, query: str) -> list[GraphGroup]` | Search groups by name (read-only POST). |
+| `query_graph_users(vssps_call: ApiCall, query: str) -> list[GraphUser]` | Search users by name, mail or principal name (read-only POST). |
 
 ### `core/process`
 
@@ -1556,8 +1620,10 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `get_identities_by_descriptor(org_api: ApiCall, storage_keys: list[str]) -> dict[str, str]` | Resolve storage-key descriptors to subject-descriptor format. |
 | `get_identities_by_subject_descriptor(org_api: ApiCall, subject_descriptors: list[str]) -> dict[str, str]` | Resolve subject descriptors to storage-key format. |
 | `get_namespace_acl(org_api: ApiCall, namespace_id: str, token: str) -> list[AceEntry]` | Return all ACEs for a security namespace token. |
+| `get_namespace_acl_info(org_api: ApiCall, namespace_id: str, token: str, *, include_extended_info: bool = False) -> NamespaceAcl \| None` | Return the ACL stored at a security token, including inheritance. |
 | `get_namespace_actions(org_api: ApiCall, namespace_id: str) -> dict[str, int]` | Return a name-to-bit mapping for an ADO security namespace. |
 | `get_namespace_names(org_api: ApiCall) -> dict[str, str]` | Return a case-insensitive name-to-GUID map for all security namespaces. |
+| `iter_security_namespaces(org_api: ApiCall) -> Iterator[SecurityNamespaceInfo]` | Iterate over all security namespaces of the organisation. |
 | `make_build_token(project_id: str \| UUID, definition_id: str \| int \| None = None) -> str` | Build a "Build" namespace security token. |
 | `make_classification_node_token(node_ids: str \| UUID) -> str` | Build a "CSS" (area) or "Iteration" namespace security token. |
 | `make_environment_token(project_id: str \| UUID, environment_id: str \| int \| None = None) -> str` | Build an "Environment" namespace security token. |
@@ -1657,6 +1723,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `iter_build_artifacts(build_api_call: ApiCall) -> Iterator[BuildArtifact]` | Iterate over artifacts produced by a build. |
 | `iter_build_leases(build_api_call: ApiCall) -> Iterator[BuildRetentionLease]` | Iterate over the retention leases of a build. |
 | `iter_build_logs(build_api_call: ApiCall) -> Iterator[BuildLogInfo]` | Iterate over all log entries for a build. |
+| `iter_build_stage_timeline_records(build_api_call: ApiCall, timeline_id: UUID, stage_name: str) -> Iterator[BuildRecordInfo]` | Iterate over the timeline records of one stage (REST `7.2-preview.1`). |
 | `iter_build_tags(build_api_call: ApiCall) -> Iterator[str]` | Iterate over tags attached to a build. |
 | `iter_build_work_item_ids(build_api_call: ApiCall, *, top: int = 10000) -> Iterator[WorkItemRef]` | Iterate over work items linked to a build. |
 | `iter_builds(project_api_call: ApiCall, *, search_criteria: BuildSearchCriteria \| None = None) -> Iterator[BuildDetails]` | Iterate over build runs in the project. |
@@ -1827,12 +1894,14 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `get_git_merge(repository_api_call: ApiCall, merge_operation_id: int) -> GitMergeResponse` | Return the current status of a git merge operation. |
 | `get_git_revert(repository_api_call: ApiCall, revert_id: int) -> GitRevertResponse` | Return the current status of a git revert operation. |
 | `get_pull_request_api_call(project_api_call: ApiCall, repository_id: UUID, pr_id: int) -> ApiCall` | Get pull request API call. |
+| `get_pull_request_by_id(api_call: ApiCall, pr_id: int) -> PullRequestResponse` | Return a pull request by its id, without knowing its repository. |
 | `get_pull_request_details(pr_api_call: ApiCall, *, expand: str \| None = None) -> PullRequestResponse` | Return the full details of a single pull request. |
-| `get_pull_request_iteration_changes(pr_api_call: ApiCall, iteration_id: int) -> list[PullRequestIterationChange]` | Return the file changes introduced by a specific PR iteration. |
+| `get_pull_request_iteration_changes(pr_api_call: ApiCall, iteration_id: int) -> list[PullRequestIterationChange]` | Return all file changes introduced by a specific PR iteration. |
 | `get_pull_request_labels_details(pr_api_call: ApiCall) -> list[PullRequestLabel]` | Return all labels currently set on a pull request. |
 | `get_pull_request_reviewers(pr_api_call: ApiCall) -> list[PullRequestReviewer]` | Return all reviewers on a pull request. |
 | `get_pull_request_thread(pr_api_call: ApiCall, thread_id: int) -> PullRequestThreadResponse` | Return a single review thread by ID. |
 | `iter_pull_request_commits(pr_api_call: ApiCall) -> Iterator[GitCommitRef]` | Iterate over commits included in a pull request. |
+| `iter_pull_request_iteration_changes(pr_api_call: ApiCall, iteration_id: int, *, page_size: int = 2000) -> Iterator[PullRequestIterationChange]` | Iterate over the file changes of a PR iteration, following `nextSkip`. |
 | `iter_pull_request_iterations(pr_api_call: ApiCall) -> Iterator[PullRequestIterationRecord]` | Iterate over the iterations (commit pushes) of a pull request. |
 | `iter_pull_request_statuses(pr_api_call: ApiCall) -> Iterator[PullRequestStatusInfo]` | Iterate over status checks posted on a pull request. |
 | `iter_pull_request_threads(pr_api_call: ApiCall) -> Iterator[PullRequestThreadResponse]` | Iterate over all review threads on a pull request. |
@@ -1879,8 +1948,8 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `get_notification_subscription(org_api_call: ApiCall, subscription_id: str) -> NotificationSubscription` | Fetch a single notification subscription by ID. |
 | `iter_notification_subscriptions(org_api_call: ApiCall) -> Iterator[NotificationSubscription]` | Iterate over all notification subscriptions in the organisation. |
 | `list_notification_subscriptions(org_api_call: ApiCall) -> list[NotificationSubscription]` | Return all notification subscriptions in the organisation as a list. |
-| `patch_notification_subscription(org_api_call: ApiCall, subscription_id: str, body: dict[str, Any]) -> NotificationSubscription` | Update an existing notification subscription via PATCH. |
-| `post_notification_subscription(org_api_call: ApiCall, body: dict[str, Any]) -> NotificationSubscription` | Create a new notification subscription. |
+| `patch_notification_subscription(org_api_call: ApiCall, subscription_id: str, body: NotificationSubscriptionUpdate) -> NotificationSubscription` | Update an existing notification subscription via PATCH. |
+| `post_notification_subscription(org_api_call: ApiCall, body: NotificationSubscriptionCreate) -> NotificationSubscription` | Create a new notification subscription. |
 
 ### `settings/service_endpoint`
 
@@ -1927,7 +1996,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Models
 
-272 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
+301 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
 
 ### `_core/_core`
 
@@ -1943,6 +2012,28 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 `op: Literal['remove'] = 'remove'`, `path: str`
 
+### `boards/board`
+
+**`BoardColumn`** - A board column.
+
+`id: str | None = None`, `name: str`, `item_limit: int | None = None`, `state_mappings: dict[str, str] = <factory>`, `is_split: bool | None = None`, `description: str | None = None`, `column_type: BoardColumnType`
+
+**`BoardInfo`** - A board as listed for a team.
+
+`id: str`, `name: str`, `url: str | None = None`
+
+**`BoardRow`** - A board swimlane (the default lane has a null name and colour).
+
+`id: str | None = None`, `name: str | None = None`, `color: str | None = None`
+
+**`CardField`** - A field shown on a card.
+
+`field_identifier: str`, `display_format: str | None = None`, `show_empty_fields: bool | None = None`
+
+**`CardSettings`** - Card layout: work item type name -> fields shown on its cards.
+
+`cards: dict[str, list[CardField]] = <factory>`
+
 ### `boards/team`
 
 **`TeamInfo`** - An Azure DevOps team within a project.
@@ -1952,6 +2043,16 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 **`TeamMember`** - A single member of an Azure DevOps team.
 
 `identity: _IdentityRef`, `is_team_admin: bool = False`
+
+### `boards/team_settings`
+
+**`TeamSettings`** - Team settings of the Work API.
+
+`backlog_iteration: TeamIterationRef | None = None`, `bugs_behavior: BugsBehavior | None = None`, `working_days: list[WorkingDay] = <factory>`, `backlog_visibilities: dict[str, bool] = <factory>`, `default_iteration: TeamIterationRef | None = None`, `default_iteration_macro: str | None = None`, `url: str | None = None`
+
+**`TeamSettingsPatch`** - Partial update of team settings; unassigned fields are not sent.
+
+`backlog_iteration: str | None = None`, `bugs_behavior: BugsBehavior | None = None`, `working_days: list[WorkingDay] | None = None`, `backlog_visibilities: dict[str, bool] | None = None`, `default_iteration: str | None = None`, `default_iteration_macro: str | None = None`
 
 ### `boards/test_plan`
 
@@ -2019,15 +2120,15 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`SprintIterationAttributes`** - Type to store sprint attribute information.
 
-`start_date: datetime | None = None`, `finish_date: datetime | None = None`, `timeframe: SprintIterationTimeframe`
+`start_date: datetime | None = None`, `finish_date: datetime | None = None`, `timeframe: SprintIterationTimeframe | None = None`
 
 **`SprintIterationInfo`** - Type to store sprint information.
 
-`id: UUID`, `name: str`, `path: str`, `attributes: SprintIterationAttributes`, `url: AnyUrl | None = None`
+`id: UUID`, `name: str`, `path: str`, `attributes: SprintIterationAttributes | None = None`, `url: AnyUrl | None = None`
 
 **`TeamFieldSettings`** - Team area-path configuration: the default path plus all assigned paths.
 
-`default_value: str`, `values: list[TeamFieldValue] = <factory>`
+`default_value: str | None = None`, `values: list[TeamFieldValue] = <factory>`
 
 **`TeamFieldValue`** - A single team area-path field value.
 
@@ -2123,7 +2224,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`IdentityInfo`** - An identity record returned by the vssps identities endpoint.
 
-`id: str`, `provider_display_name: str`, `subject_descriptor: str | None = None`, `is_active: bool = True`, `is_container: bool = False`
+`id: str`, `provider_display_name: str`, `descriptor: str | None = None`, `subject_descriptor: str | None = None`, `is_active: bool = True`, `is_container: bool = False`, `members: list[str] = <factory>`, `member_of: list[str] = <factory>`
 
 **`PersonalAccessToken`** - A personal access token as listed by the token admin API.
 
@@ -2305,7 +2406,23 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`AceEntry`** - A single access control entry granting or denying permissions.
 
-`descriptor: str`, `allow: int`, `deny: int`
+`descriptor: str`, `allow: int = 0`, `deny: int = 0`, `extended_info: AceExtendedInfo | None = None`
+
+**`AceExtendedInfo`** - Effective and inherited permission bits (`includeExtendedInfo`).
+
+`effective_allow: int | None = None`, `effective_deny: int | None = None`, `inherited_allow: int | None = None`, `inherited_deny: int | None = None`
+
+**`NamespaceAcl`** - The ACL stored at one security token.
+
+`token: str`, `inherit_permissions: bool = True`, `aces: list[AceEntry] = <factory>`
+
+**`SecurityNamespaceAction`** - One permission bit of a security namespace.
+
+`bit: int`, `name: str`, `display_name: str | None = None`
+
+**`SecurityNamespaceInfo`** - A security namespace and the permission bits it defines.
+
+`namespace_id: str`, `name: str`, `display_name: str | None = None`, `separator_value: str | None = None`, `read_permission: int | None = None`, `write_permission: int | None = None`, `actions: list[SecurityNamespaceAction] = <factory>`
 
 ### `overview/dashboard`
 
@@ -2683,7 +2800,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`GitCommitSearchCriteria`** - Search criteria for listing commits in a repository.
 
-`item_path: str | None = None`, `item_version: str | None = None`, `item_version_type: VersionDescriptorType | None = None`, `compare_version: str | None = None`, `compare_version_type: VersionDescriptorType | None = None`, `top: int | None = None`
+`item_path: str | None = None`, `item_version: str | None = None`, `item_version_type: VersionDescriptorType | None = None`, `compare_version: str | None = None`, `compare_version_type: VersionDescriptorType | None = None`, `top: int | None = None`, `skip: int | None = None`
 
 **`GitItem`** - A single file or folder entry returned by the items endpoint.
 
@@ -2843,13 +2960,29 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 `commit_id: str`
 
+**`GitAsyncOperationCommit`** - A commit to cherry-pick or revert.
+
+`commit_id: str`
+
+**`GitAsyncOperationDetail`** - Progress and outcome of an asynchronous git operation.
+
+`conflict: bool | None = None`, `current_commit_id: str | None = None`, `failure_message: str | None = None`, `progress: float | None = None`, `status: str | None = None`, `timedout: bool | None = None`
+
+**`GitAsyncOperationRequest`** - Body of a cherry-pick or revert request.
+
+`generated_ref_name: str`, `onto_ref_name: str`, `source: GitAsyncOperationSource`
+
+**`GitAsyncOperationSource`** - What a cherry-pick or revert applies: commits *or* a pull request.
+
+`commit_list: list[GitAsyncOperationCommit] | None = None`, `pull_request_id: int | None = None`
+
 **`GitCherryPickRequest`** - Request body for creating a git cherry-pick operation.
 
-`onto: str`, `cherry_pick_ref: str`, `generated_ref_name: str | None = None`
+`generated_ref_name: str`, `onto_ref_name: str`, `source: GitAsyncOperationSource`
 
-**`GitCherryPickResponse`** - Response from the git cherry-pick endpoint.
+**`GitCherryPickResponse`** - A git cherry-pick operation.
 
-`cherry_pick_id: int | None = None`, `status: GitCherryPickStatus`, `onto: str | None = None`, `cherry_pick_ref: str | None = None`
+`cherry_pick_id: int | None = None`, `status: GitAsyncOperationStatus`, `parameters: GitAsyncOperationRequest | None = None`, `detailed_status: GitAsyncOperationDetail | None = None`
 
 **`GitForkRef`** - Source ref information for a PR created from a fork.
 
@@ -2869,11 +3002,11 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`GitRevertRequest`** - Request body for creating a git revert operation.
 
-`onto: str`, `revert_ref: str`, `generated_ref_name: str | None = None`
+`generated_ref_name: str`, `onto_ref_name: str`, `source: GitAsyncOperationSource`
 
-**`GitRevertResponse`** - Response from the git revert endpoint.
+**`GitRevertResponse`** - A git revert operation.
 
-`revert_id: int | None = None`, `status: GitRevertStatus`, `onto: str | None = None`, `revert_ref: str | None = None`
+`revert_id: int | None = None`, `status: GitAsyncOperationStatus`, `parameters: GitAsyncOperationRequest | None = None`, `detailed_status: GitAsyncOperationDetail | None = None`
 
 **`IdentityIdRef`** - Minimal identity reference for use in PR request bodies (id only).
 
@@ -2889,11 +3022,11 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`PullRequestIterationChange`** - A single file change entry from a PR iteration changes response.
 
-`change_type: list[GitChangeFlag]`, `item: PullRequestIterationChangeItem`
+`change_type: list[GitChangeFlag]`, `item: PullRequestIterationChangeItem`, `original_path: str | None = None`, `change_id: int | None = None`, `change_tracking_id: int | None = None`
 
 **`PullRequestIterationChangeItem`** - A file-level item in a PR iteration change entry.
 
-`path: str | None = None`, `url: AnyUrl | None = None`
+`path: str | None = None`, `is_folder: bool = False`, `object_id: str | None = None`, `original_object_id: str | None = None`, `url: AnyUrl | None = None`
 
 **`PullRequestIterationContext`** - The pair of PR iterations being compared when a thread was created.
 
@@ -2901,7 +3034,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`PullRequestIterationRecord`** - A single iteration (push) of a pull request.
 
-`id: int`, `created_date: datetime | None = None`, `source_ref_commit: GitCommitRef | None = None`, `target_ref_commit: GitCommitRef | None = None`
+`id: int`, `description: str | None = None`, `created_date: datetime | None = None`, `updated_date: datetime | None = None`, `source_ref_commit: GitCommitRef | None = None`, `target_ref_commit: GitCommitRef | None = None`, `common_ref_commit: GitCommitRef | None = None`, `has_more_commits: bool | None = None`, `reason: str | None = None`
 
 **`PullRequestLabel`** - A label (tag) associated with a pull request.
 
@@ -2910,6 +3043,10 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 **`PullRequestListItem`** - A pull request entry as returned by the project-level PR list endpoint.
 
 `pr_id: int`, `repository: RepositoryRef`, `title: str | None = None`, `description: str | None = None`, `source_ref_name: str | None = None`, `target_ref_name: str | None = None`, `created_by: _IdentityRef | None = None`, `creation_date: datetime | None = None`, `status: PullRequestStatus | None = None`, `is_draft: bool = False`, `merge_status: PullRequestMergeStatus | None = None`, `reviewers: list[PullRequestReviewer] = <factory>`, `labels: list[PullRequestLabel] = <factory>`, `closed_date: datetime | None = None`, `auto_complete_set_by: _IdentityRef | None = None`, `merge_failure_type: PullRequestMergeFailureType | None = None`, `merge_failure_message: str | None = None`, `has_multiple_merge_bases: bool = False`, `url: str | None = None`, `merge_id: str | None = None`, `last_merge_source_commit: GitCommitRef | None = None`, `last_merge_target_commit: GitCommitRef | None = None`, `last_merge_commit: GitCommitRef | None = None`, `supports_iterations: bool = False`
+
+**`PullRequestProjectRef`** - Minimal project reference embedded in a pull request's repository.
+
+`id: str`, `name: str | None = None`
 
 **`PullRequestResponse`** - Full pull request resource, as returned by the ADO Git pull-requests API.
 
@@ -2973,7 +3110,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`RepositoryRef`** - Minimal repository reference as returned in PR list responses.
 
-`id: UUID`, `name: str | None = None`
+`id: UUID`, `name: str | None = None`, `project: PullRequestProjectRef | None = None`
 
 ### `settings/hook`
 
@@ -2995,9 +3132,53 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ### `settings/notification`
 
+**`NotificationAdminSettings`** - Administrator settings of a subscription.
+
+`block_user_opt_out: bool | None = None`
+
+**`NotificationChannel`** - Delivery channel (`EmailHtml`, `EmailPlaintext`, `User`, ...).
+
+`type: str`, `address: str | None = None`, `use_custom_address: bool | None = None`
+
+**`NotificationCriteria`** - Expression filter criteria.
+
+`clauses: list[NotificationExpressionClause] = <factory>`, `groups: list[NotificationExpressionGroup] = <factory>`, `max_group_level: int = 0`
+
+**`NotificationExpressionClause`** - One clause of an expression filter (`field operator value`).
+
+`field_name: str`, `operator: str`, `value: str`, `logical_operator: str | None = None`, `index: int | None = None`
+
+**`NotificationExpressionGroup`** - A parenthesised group of clauses (indexes into `clauses`).
+
+`start: int`, `end: int`, `level: int | None = None`
+
+**`NotificationFilter`** - Which events a subscription reacts to.
+
+`type: str`, `event_type: str | None = None`, `criteria: NotificationCriteria | None = None`, `inclusions: list[str] | None = None`, `exclusions: list[str] | None = None`, `artifact_id: str | None = None`, `artifact_type: str | None = None`, `artifact_uri: str | None = None`
+
+**`NotificationIdentity`** - Identity reference (subscriber, last modifier) of a subscription.
+
+`id: str | None = None`, `display_name: str | None = None`, `unique_name: str | None = None`, `is_container: bool | None = None`
+
+**`NotificationScope`** - Scope a subscription is tied to.
+
+`type: str | None = None`, `id: str | None = None`, `name: str | None = None`
+
 **`NotificationSubscription`** - A single ADO notification subscription.
 
-`id: str`, `description: str = ''`, `filter: dict[str, Any] = <factory>`, `subscriber: dict[str, Any] = <factory>`, `channel: dict[str, Any] = <factory>`, `scope: dict[str, Any] = <factory>`, `status: str | None = None`, `url: str | None = None`, `flags: str | None = None`, `permissions: str | None = None`, `admin_settings: dict[str, Any] = <factory>`, `diagnostics: dict[str, Any] = <factory>`, `extended_properties: dict[str, Any] = <factory>`, `user_settings: dict[str, Any] = <factory>`
+`id: str`, `description: str = ''`, `filter: NotificationFilter | None = None`, `subscriber: NotificationIdentity | None = None`, `channel: NotificationChannel | None = None`, `scope: NotificationScope | None = None`, `status: str | None = None`, `url: str | None = None`, `flags: str | None = None`, `permissions: str | None = None`, `last_modified_by: NotificationIdentity | None = None`, `modified_date: datetime | None = None`, `admin_settings: NotificationAdminSettings | None = None`, `user_settings: NotificationUserSettings | None = None`, `diagnostics: dict[str, Any] | None = None`, `extended_properties: dict[str, str] | None = None`
+
+**`NotificationSubscriptionCreate`** - Body of `post_notification_subscription`.
+
+`description: str | None = None`, `filter: NotificationFilter`, `channel: NotificationChannel`, `subscriber: NotificationIdentity | None = None`, `scope: NotificationScope | None = None`
+
+**`NotificationSubscriptionUpdate`** - Body of `patch_notification_subscription`; unassigned fields are not sent.
+
+`description: str | None = None`, `filter: NotificationFilter | None = None`, `channel: NotificationChannel | None = None`, `scope: NotificationScope | None = None`, `status: str | None = None`, `admin_settings: NotificationAdminSettings | None = None`, `user_settings: NotificationUserSettings | None = None`
+
+**`NotificationUserSettings`** - Per-user settings of a subscription.
+
+`opted_out: bool | None = None`
 
 ### `settings/service_endpoint`
 
@@ -3013,9 +3194,13 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 `id: UUID`, `name: str`, `type: str`, `url: str`, `is_shared: bool = False`, `is_ready: bool = False`, `owner: str | None = None`, `description: str | None = None`, `authorization_scheme: str | None = None`
 
+**`ServiceEndpointProjectRef`** - Project id/name pair within a service endpoint project reference.
+
+`id: str`, `name: str`
+
 **`ServiceEndpointProjectReference`** - A project reference entry within a service endpoint's project references list.
 
-`project_reference: _SeProjectRef`, `name: str`, `description: str | None = None`
+`project_reference: ServiceEndpointProjectRef`, `name: str`, `description: str | None = None`
 
 **`ServiceEndpointUpdateRequest`** - Request body for updating a service endpoint.
 
@@ -3047,13 +3232,17 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 `stream: str`, `file_name: str`, `attachment_type: TestAttachmentType = 'GeneralAttachment'`, `comment: str | None = None`
 
+**`TestCaseNameRef`** - Reference to a test case by name, as used in `TestResultCreate`.
+
+`name: str`
+
 **`TestIdentity`** - A user reference (owner, run-by). Shown as the **Owner** in the detail pane.
 
 `id: str`, `display_name: str | None = None`
 
 **`TestResultCreate`** - One result of `post_test_results`.
 
-`test_case_title: str`, `automated_test_name: str`, `test_case: _NameRef`, `outcome: TestOutcome`, `state: str = 'Completed'`, `started_date: datetime | None = None`, `completed_date: datetime | None = None`, `priority: int | None = None`, `automated_test_storage: str | None = None`, `computer_name: str | None = None`, `comment: str | None = None`, `error_message: str | None = None`, `stack_trace: str | None = None`, `failure_type: str | None = None`, `owner: TestIdentity | None = None`, `run_by: TestIdentity | None = None`
+`test_case_title: str`, `automated_test_name: str`, `test_case: TestCaseNameRef`, `outcome: TestOutcome`, `state: str = 'Completed'`, `started_date: datetime | None = None`, `completed_date: datetime | None = None`, `priority: int | None = None`, `automated_test_storage: str | None = None`, `computer_name: str | None = None`, `comment: str | None = None`, `error_message: str | None = None`, `stack_trace: str | None = None`, `failure_type: str | None = None`, `owner: TestIdentity | None = None`, `run_by: TestIdentity | None = None`
 
 **`TestResultInfo`** - A test result as the Tests tab shows it.
 
@@ -3083,10 +3272,12 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Enums
 
-72 enums.  The value after `=` is what ADO sends and expects.
+79 enums.  The value after `=` is what ADO sends and expects.
 
 | Enum | Members |
 |---|---|
+| `BoardColumnType` | `INCOMING` = `incoming`, `IN_PROGRESS` = `inProgress`, `OUTGOING` = `outgoing` |
+| `BugsBehavior` | `OFF` = `off`, `AS_REQUIREMENTS` = `asRequirements`, `AS_TASKS` = `asTasks` |
 | `BuildExpand` | `NONE` = `none`, `TRIGGERS` = `triggers`, `VARIABLES` = `variables`, `TAGS` = `tags`, `PROJECT` = `project`, `RETENTION_RULES` = `retentionRules`, `ALL` = `all` |
 | `BuildIssueType` | `ERROR` = `error`, `WARNING` = `warning` |
 | `BuildLogType` | `CONTAINER` = `Container` |
@@ -3100,15 +3291,18 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `BuildStatus` | `ALL` = `all`, `CANCELLING` = `cancelling`, `COMPLETED` = `completed`, `IN_PROGRESS` = `inProgress`, `NONE` = `none`, `NOT_STARTED` = `notStarted`, `POSTPONED` = `postponed` |
 | `ClassificationNodeType` | `ITERATION` = `iteration`, `AREA` = `area` |
 | `ClassificationNodeUrlType` | `ITERATIONS` = `iterations`, `AREAS` = `areas` |
+| `GitAsyncOperationStatus` | `ABANDONED` = `abandoned`, `COMPLETED` = `completed`, `FAILED` = `failed`, `IN_PROGRESS` = `inProgress`, `NOT_SET` = `notSet`, `QUEUED` = `queued` |
 | `GitChangeFlag` | `NONE` = `none`, `ADD` = `add`, `EDIT` = `edit`, `ENCODING` = `encoding`, `RENAME` = `rename`, `DELETE` = `delete`, `UNDELETE` = `undelete`, `BRANCH` = `branch`, `MERGE` = `merge`, `LOCK` = `lock`, `ROLLBACK` = `rollback`, `SOURCE_RENAME` = `sourceRename`, `TARGET_RENAME` = `targetRename`, `PROPERTY` = `property`, `ALL` = `all` |
 | `GitChangeType` | `ADD` = `add`, `EDIT` = `edit`, `DELETE` = `delete`, `RENAME` = `rename` |
-| `GitCherryPickStatus` | `COMPLETED` = `completed`, `CONFLICTS` = `conflicts`, `FAILED` = `failed`, `NONE` = `none`, `QUEUED` = `queued` |
+| `GitCherryPickStatus` | `ABANDONED` = `abandoned`, `COMPLETED` = `completed`, `FAILED` = `failed`, `IN_PROGRESS` = `inProgress`, `NOT_SET` = `notSet`, `QUEUED` = `queued` |
 | `GitMergeStatus` | `QUEUED` = `queued`, `IN_PROGRESS` = `inProgress`, `COMPLETED` = `completed`, `FAILED` = `failed`, `ABANDONED` = `abandoned` |
 | `GitObjectType` | `BLOB` = `blob`, `COMMIT` = `commit`, `TAG` = `tag`, `TREE` = `tree` |
 | `GitPushContentType` | `RAWTEXT` = `rawtext`, `BASE64ENCODED` = `base64encoded` |
-| `GitRevertStatus` | `COMPLETED` = `completed`, `CONFLICTS` = `conflicts`, `FAILED` = `failed`, `NONE` = `none`, `QUEUED` = `queued` |
+| `GitRevertStatus` | `ABANDONED` = `abandoned`, `COMPLETED` = `completed`, `FAILED` = `failed`, `IN_PROGRESS` = `inProgress`, `NOT_SET` = `notSet`, `QUEUED` = `queued` |
 | `GitStatusState` | `NOT_SET` = `notSet`, `PENDING` = `pending`, `SUCCEEDED` = `succeeded`, `FAILED` = `failed`, `ERROR` = `error`, `NOT_APPLICABLE` = `notApplicable` |
+| `GraphSubjectKind` | `USER` = `User`, `GROUP` = `Group` |
 | `HookSubscriptionStatus` | `DISABLED_BY_INACTIVITY` = `disabledByInactivity`, `DISABLED_BY_SYSTEM` = `disabledBySystem`, `DISABLED_BY_USER` = `disabledByUser`, `ENABLED` = `enabled`, `ON_PROBATION` = `onProbation` |
+| `IdentityMembership` | `NONE` = `None`, `DIRECT` = `Direct`, `EXPANDED` = `Expanded`, `EXPANDED_UP` = `ExpandedUp`, `EXPANDED_DOWN` = `ExpandedDown` |
 | `JobEventName` | `TASK_COMPLETED` = `TaskCompleted` |
 | `JobEventResult` | `SUCCEEDED` = `succeeded`, `FAILED` = `failed`, `SKIPPED` = `skipped` |
 | `JobRequestResult` | `SUCCEEDED` = `succeeded`, `SUCCEEDED_WITH_ISSUES` = `succeededWithIssues`, `FAILED` = `failed`, `CANCELED` = `canceled`, `ABANDONED` = `abandoned` |
@@ -3147,6 +3341,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `TestRunState` | `NOT_STARTED` = `NotStarted`, `IN_PROGRESS` = `InProgress`, `COMPLETED` = `Completed`, `ABORTED` = `Aborted`, `OTHER` = `Other` |
 | `TestSuiteType` | `STATIC` = `staticTestSuite`, `DYNAMIC` = `dynamicTestSuite`, `REQUIREMENT` = `requirementTestSuite` |
 | `TextFormat` | `HTML` = `html`, `MARKDOWN` = `markdown` |
+| `Unset` | `UNSET` = `unset` |
 | `VersionDescriptorType` | `BRANCH` = `branch`, `TAG` = `tag`, `COMMIT` = `commit`, `TIP` = `tip` |
 | `WikiType` | `PROJECT_WIKI` = `projectWiki`, `CODE_WIKI` = `codeWiki` |
 | `WorkItemArtifactUrlPrefix` | `BUILD` = `vstfs:///Build/Build`, `COMMIT` = `vstfs:///Git/Commit`, `PULL_REQUEST` = `vstfs:///Git/PullRequestId` |
@@ -3159,6 +3354,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `WorkItemState` | `NEW` = `New`, `ACTIVE` = `Active`, `RESOLVED` = `Resolved`, `CLOSED` = `Closed`, `REMOVED` = `Removed`, `APPROVED` = `Approved`, `COMMITTED` = `Committed`, `TO_DO` = `To Do`, `IN_PROGRESS` = `In Progress`, `DONE` = `Done`, `DOING` = `Doing`, `PROPOSED` = `Proposed` |
 | `WorkItemStateCategory` | `PROPOSED` = `Proposed`, `IN_PROGRESS` = `InProgress`, `RESOLVED` = `Resolved`, `COMPLETED` = `Completed`, `REMOVED` = `Removed` |
 | `WorkItemTypeName` | `EPIC` = `Epic`, `FEATURE` = `Feature`, `BUG` = `Bug`, `TASK` = `Task`, `TEST_CASE` = `Test Case`, `TEST_PLAN` = `Test Plan`, `TEST_SUITE` = `Test Suite`, `USER_STORY` = `User Story`, `ISSUE` = `Issue`, `PRODUCT_BACKLOG_ITEM` = `Product Backlog Item`, `IMPEDIMENT` = `Impediment`, `REQUIREMENT` = `Requirement`, `CHANGE_REQUEST` = `Change Request`, `REVIEW` = `Review`, `RISK` = `Risk` |
+| `WorkingDay` | `MONDAY` = `monday`, `TUESDAY` = `tuesday`, `WEDNESDAY` = `wednesday`, `THURSDAY` = `thursday`, `FRIDAY` = `friday`, `SATURDAY` = `saturday`, `SUNDAY` = `sunday` |
 
 ---
 
@@ -3174,6 +3370,7 @@ which carries `status_code` and the ADO error message text:
 | 404 | `AzureDevOpsNotFoundError` |
 | 409 | `AzureDevOpsConflictError` |
 | 429 | `AzureDevOpsThrottledError` (has `retry_after_seconds`) |
+| 500-599 | `AzureDevOpsServerError` |
 | other | `AzureDevOpsHttpError` |
 
 `AzureDevOpsAuthError` is also raised when ADO answers 200 with its sign-in
@@ -3197,10 +3394,33 @@ except AzureDevOpsNotFoundError:
 for a 404 (already gone).  A deleted **build** is not a 404 either; `GET` still
 answers with `deleted: true`.
 
-Retries: the transport retries a bare `ConnectionResetError` up to three times
-and nothing else (it does not retry on 429 or 5xx).  Mount a urllib3 `Retry` on
-the session you pass in if you need that, and set `raise_on_status=False` so an
-exhausted 429 still surfaces as `AzureDevOpsThrottledError`.
+Retries: the transport retries GET, PUT and DELETE up to three times on a
+connection reset and on HTTP 502, 503 and 504.  POST and PATCH are sent once.
+It does not retry on 429 unless you ask for it:
+
+```python
+from pyado import AzureDevOpsService, RetryPolicy
+
+svc = AzureDevOpsService(
+    org="myorg",
+    pat="...",
+    retries=RetryPolicy(max_retries=5, backoff_factor=0.5, max_delay=60.0),
+)
+```
+
+`retries=` mounts a urllib3 `Retry` on the session: HTTP 429 is retried for
+every method (the request was rejected, nothing was done), `Retry-After` is
+honoured and capped at `max_delay`, and an exhausted retry surfaces as
+`AzureDevOpsThrottledError` (with `retry_after_seconds`), not as
+`requests.exceptions.RetryError`.  Read errors are not replayed.  Paged listings
+retry a throttled page on its own, so a 429 on page N never re-reads pages
+1..N-1.  Retries bound each request, not the total time of several calls.
+
+To mount your own adapter instead, pass `session=` and set
+`raise_on_status=False` on the `Retry`.  Behind a proxy or custom CA, pass
+`trust_env=True` so `HTTPS_PROXY`, `REQUESTS_CA_BUNDLE` and `SSL_CERT_FILE` are
+honoured.  Use `with AzureDevOpsService(...) as svc:` (or `svc.close()`) to
+release the session.
 
 ### Exception hierarchy
 
@@ -3216,6 +3436,7 @@ exhausted 429 still surfaces as `AzureDevOpsThrottledError`.
 | `AzureDevOpsBadRequestError` | `AzureDevOpsHttpError` | HTTP 400 from the Azure DevOps API (malformed or invalid request). |
 | `AzureDevOpsConflictError` | `AzureDevOpsHttpError` | HTTP 409 from the Azure DevOps API (conflict with current state). |
 | `AzureDevOpsNotFoundError` | `AzureDevOpsHttpError` | HTTP 404 from the Azure DevOps API (resource not found). |
+| `AzureDevOpsServerError` | `AzureDevOpsHttpError` | HTTP 5xx from the Azure DevOps API (server-side failure). |
 | `AzureDevOpsThrottledError` | `AzureDevOpsHttpError` | HTTP 429 from the Azure DevOps API (rate limited). |
 
 ---
@@ -3236,8 +3457,8 @@ timeline.
    blanks the secrets you did not set again.
 
 3. **Missing files.**  `Repository.get_file_by_branch` / `get_file_by_commit`
-   return `""` for an absent file instead of raising; `get_file_bytes_by_*`
-   return `None`.  Use `check_file_exists_by_*` to test for presence.
+   and `get_file_bytes_by_*` return `None` for an absent file (or branch)
+   instead of raising; an existing empty file is `""` / `b""`.  Use `check_file_exists_by_*` to test for presence.
 
 4. **Other hosts.**  The profile API lives on `app.vssps.visualstudio.com`; get
    its call with `raw.get_profile_api_call(session)`.  Releases (`vsrm`), the

@@ -6,15 +6,18 @@ from collections.abc import Callable, Iterator
 from typing import TYPE_CHECKING, cast
 
 from pyado import raw
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.oop.repos.branch import Branch
 from pyado.oop.repos.pull_request import PullRequest
 from pyado.oop.repos.repository import Repository
 from pyado.oop.repos.tag import Tag
 from pyado.raw import (
     PullRequestId,
+    PullRequestResponse,
     PullRequestSearchCriteria,
     PullRequestStatus,
     RepositoryId,
+    RepositoryInfo,
 )
 
 if TYPE_CHECKING:
@@ -67,39 +70,49 @@ class ProjectRepos:
             )
             yield repo
 
+    def _wrap_repository(self, info: RepositoryInfo) -> Repository:
+        """Return the cached Repository for *info*, creating it on first use."""
+        service = self._project._service  # ruff: ignore[private-member-access]
+        repo_api_call = raw.get_repository_api_call(self._project.api_call, info.id)
+        repo: Repository = service.oop_api.get_or_cache(
+            str(repo_api_call.url),
+            lambda: Repository(self._project, repo_api_call, info, service),
+        )
+        return repo
+
     def get_repository(self, name: str) -> Repository:
         """Return a wrapper for a repository by name.
 
+        Fetches the repository directly (one API call) instead of listing the
+        whole project.  ADO matches repository names case-insensitively.
+
         Args:
-            name: Repository name (case-sensitive).
+            name: Repository name.
+
+        A missing repository raises ``AzureDevOpsNotFoundError``.
 
         Returns:
             Repository wrapping the matched repository.
-
-        Raises:
-            KeyError: If no repository with the given name is found.
         """
-        for repo in self.iter_repositories():
-            if repo.name == name:
-                return repo
-        raise KeyError(name)
+        repo_api_call = self._project.api_call.build_call("git", "repositories", name)
+        return self._wrap_repository(raw.get_repository_info(repo_api_call))
 
     def get_repository_by_id(self, repo_id: RepositoryId) -> Repository:
         """Return a wrapper for a repository by UUID.
 
+        Fetches the repository directly (one API call) instead of listing the
+        whole project.
+
         Args:
             repo_id: Repository UUID.
 
+        A missing repository raises ``AzureDevOpsNotFoundError``.
+
         Returns:
             Repository wrapping the matched repository.
-
-        Raises:
-            KeyError: If no repository with the given ID is found.
         """
-        for repo in self.iter_repositories():
-            if repo.id == repo_id:
-                return repo
-        raise KeyError(repo_id)
+        repo_api_call = raw.get_repository_api_call(self._project.api_call, repo_id)
+        return self._wrap_repository(raw.get_repository_info(repo_api_call))
 
     def list_repositories(self) -> list[Repository]:
         """Return all repositories in the project as a list."""
@@ -173,67 +186,78 @@ class ProjectRepos:
     ) -> PullRequest:
         """Return a PR wrapper by ID.
 
-        When *repo_id* is provided, the PR is fetched directly from the
-        repository-scoped endpoint (one API call).  When omitted, a
-        project-wide search is performed instead.
+        When *repo_id* is provided, the PR is fetched from the
+        repository-scoped endpoint.  When omitted, it is fetched by id from
+        ``git/pullrequests/{id}`` (pull request ids are unique per
+        organisation) and the repository is taken from the response.
 
         Args:
             pr_id: Numeric pull request ID.
-            repo_id: Optional repository UUID.  When supplied, the direct
-                lookup path is used; when omitted the project-wide
-                ``searchCriteria.pullRequestId`` search is used.
+            repo_id: Optional repository UUID.  When omitted, the repository
+                is resolved from the pull request itself.
+
+        A missing pull request raises ``KeyError`` (without *repo_id*).
 
         Returns:
             PullRequest wrapping the matched PR.
-
-        Raises:
-            KeyError: If no PR with *pr_id* exists in this project.
         """
-        service = self._project._service  # ruff: ignore[private-member-access]
         if repo_id is not None:
-            repo_api_call = raw.get_repository_api_call(self._project.api_call, repo_id)
-            cache_key = str(repo_api_call.url)
-            repo: Repository = service.oop_api.get_or_cache(
-                cache_key,
-                lambda: Repository(
-                    self._project,
-                    repo_api_call,
-                    raw.get_repository_info(repo_api_call),
-                    service,
-                ),
-            )
             pr_api_call = raw.get_pull_request_api_call(
                 self._project.api_call, repo_id, pr_id
             )
-            info = raw.get_pull_request_details(pr_api_call)
-            return PullRequest(repo, pr_api_call, info)
-        items = list(
-            raw.iter_pull_requests(
-                self._project.api_call,
-                search_criteria=PullRequestSearchCriteria(pull_request_id=pr_id),
-            )
-        )
-        if not items:
+            return self.wrap_pull_request(raw.get_pull_request_details(pr_api_call))
+        info = self._fetch_pull_request(pr_id)
+        return self.wrap_pull_request(info)
+
+    def _fetch_pull_request(self, pr_id: PullRequestId) -> PullRequestResponse:
+        """Fetch a PR by id through the project.
+
+        Returns:
+            The pull request, if it belongs to this project.
+
+        Raises:
+            KeyError: If the project has no pull request with *pr_id*.
+        """
+        try:
+            info = raw.get_pull_request_by_id(self._project.api_call, pr_id)
+        except AzureDevOpsNotFoundError:
+            raise KeyError(pr_id) from None
+        project_ref = info.repository.project
+        if (
+            info.pr_id != pr_id
+            or project_ref is None
+            or project_ref.name is None
+            or project_ref.name.lower() != self._project.name.lower()
+        ):
             raise KeyError(pr_id)
-        item = items[0]
-        found_repo_id = item.repository.id
-        found_repo_api_call = raw.get_repository_api_call(
-            self._project.api_call, found_repo_id
+        return info
+
+    def wrap_pull_request(self, info: PullRequestResponse) -> PullRequest:
+        """Wrap an already-fetched pull request without another PR request.
+
+        Args:
+            info: Pull request of a repository in this project.
+
+        Returns:
+            PullRequest bound to its (cached) repository.
+        """
+        service = self._project._service  # ruff: ignore[private-member-access]
+        repo_api_call = raw.get_repository_api_call(
+            self._project.api_call, info.repository.id
         )
-        cache_key = str(found_repo_api_call.url)
-        found_repo: Repository = service.oop_api.get_or_cache(
-            cache_key,
+        repo: Repository = service.oop_api.get_or_cache(
+            str(repo_api_call.url),
             lambda: Repository(
                 self._project,
-                found_repo_api_call,
-                raw.get_repository_info(found_repo_api_call),
+                repo_api_call,
+                raw.get_repository_info(repo_api_call),
                 service,
             ),
         )
         pr_api_call = raw.get_pull_request_api_call(
-            self._project.api_call, found_repo_id, pr_id
+            self._project.api_call, info.repository.id, info.pr_id
         )
-        return PullRequest(found_repo, pr_api_call, item)
+        return PullRequest(repo, pr_api_call, info)
 
     def list_pull_requests(
         self,

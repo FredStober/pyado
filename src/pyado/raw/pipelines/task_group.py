@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import Field
 
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.raw._core import AdoBaseModel, ApiCall
 
 __all__ = [
@@ -107,6 +108,10 @@ def get_task_group(
 
     Returns:
         TaskGroupInfo for the requested task group.
+
+    Raises:
+        AzureDevOpsNotFoundError: If the id is unknown (ADO answers 200 with an
+            empty list).
     """
     result = project_api_call.get(
         "distributedtask",
@@ -115,6 +120,9 @@ def get_task_group(
         version=_TASK_GROUP_API_VERSION,
     )
     items = result.get("value", [])
+    if not items:
+        message = f"Task group {task_group_id} not found"
+        raise AzureDevOpsNotFoundError(404, message)
     return TaskGroupInfo.model_validate(items[0])
 
 

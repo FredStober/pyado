@@ -9,6 +9,10 @@ from pyado import raw
 from pyado.oop.overview.dashboard import Dashboard
 from pyado.raw import (
     ApiCall,
+    BoardColumn,
+    BoardInfo,
+    BoardRow,
+    CardSettings,
     DashboardId,
     SprintIterationId,
     SprintIterationInfo,
@@ -16,6 +20,8 @@ from pyado.raw import (
     TeamFieldSettings,
     TeamFieldValue,
     TeamMember,
+    TeamSettings,
+    TeamSettingsPatch,
 )
 from pyado.raw.boards.team import TeamInfo
 
@@ -177,6 +183,104 @@ class Team:
             iteration_id: UUID of the iteration classification node to remove.
         """
         raw.delete_team_iteration(self.api_call, iteration_id)
+
+    # ------------------------------------------------------------------
+    # Settings and boards
+    # ------------------------------------------------------------------
+
+    def get_settings(self) -> TeamSettings:
+        """Return the team settings (bugs behaviour, working days, ...).
+
+        Returns:
+            The current :class:`~pyado.raw.TeamSettings`.
+        """
+        return raw.get_team_settings(self.api_call)
+
+    def update_settings(self, patch: TeamSettingsPatch) -> TeamSettings:
+        """Change team settings; fields left as ``None`` are not touched.
+
+        Args:
+            patch: The fields to change.
+
+        Returns:
+            The settings as stored by ADO.
+        """
+        return raw.patch_team_settings(self.api_call, patch)
+
+    def list_boards(self) -> list[BoardInfo]:
+        """Return the boards (one per backlog level) of this team."""
+        return raw.get_boards(self.api_call)
+
+    def get_board_columns(self, board: str) -> list[BoardColumn]:
+        """Return the columns of a board.
+
+        Args:
+            board: Board id or name (e.g. ``"Stories"``).
+
+        Returns:
+            The board's columns.
+        """
+        return raw.get_board_columns(self.api_call, board)
+
+    def set_board_columns(
+        self, board: str, columns: list[BoardColumn]
+    ) -> list[BoardColumn]:
+        """Replace all columns of a board.
+
+        Args:
+            board: Board id or name.
+            columns: The complete column list; keep the ``id`` of existing ones.
+
+        Returns:
+            The columns as stored by ADO.
+        """
+        return raw.put_board_columns(self.api_call, board, columns)
+
+    def get_board_rows(self, board: str) -> list[BoardRow]:
+        """Return the swimlanes of a board.
+
+        Args:
+            board: Board id or name.
+
+        Returns:
+            The board's swimlanes.
+        """
+        return raw.get_board_rows(self.api_call, board)
+
+    def set_board_rows(self, board: str, rows: list[BoardRow]) -> list[BoardRow]:
+        """Replace all swimlanes of a board.
+
+        Args:
+            board: Board id or name.
+            rows: The complete swimlane list.
+
+        Returns:
+            The swimlanes as stored by ADO.
+        """
+        return raw.put_board_rows(self.api_call, board, rows)
+
+    def get_card_settings(self, board: str) -> CardSettings:
+        """Return the card layout of a board.
+
+        Args:
+            board: Board id or name.
+
+        Returns:
+            The board's card settings.
+        """
+        return raw.get_card_settings(self.api_call, board)
+
+    def set_card_settings(self, board: str, settings: CardSettings) -> CardSettings:
+        """Replace the card layout of a board.
+
+        Args:
+            board: Board id or name.
+            settings: The new card settings.
+
+        Returns:
+            The card settings as stored by ADO.
+        """
+        return raw.put_card_settings(self.api_call, board, settings)
 
     # ------------------------------------------------------------------
     # Members

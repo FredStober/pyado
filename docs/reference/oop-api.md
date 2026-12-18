@@ -46,6 +46,13 @@ See the [guides](../guides/index.md) for worked examples.
    :members:
 ```
 
+## Security namespaces
+
+```{eval-rst}
+.. automodule:: pyado.oop.core.security
+   :members:
+```
+
 ## Search
 
 ```{eval-rst}

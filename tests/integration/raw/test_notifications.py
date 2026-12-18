@@ -23,15 +23,14 @@ def test_notification_subscription_lifecycle(
     """Create, read, update, and delete a throwaway subscription."""
     console.print("\n=== NOTIFICATION (write) ===")
     project_id = str(raw.get_project(org_api_call, project_name).id)
-    body = {
-        "description": "pyado integration test (safe to delete)",
-        "filter": {
-            "type": "Expression",
-            "eventType": "ms.vss-pipelines.run-state-changed-event",
-        },
-        "channel": {"type": "EmailHtml"},
-        "scope": {"id": project_id, "type": "project"},
-    }
+    body = raw.NotificationSubscriptionCreate(
+        description="pyado integration test (safe to delete)",
+        filter=raw.NotificationFilter(
+            type="Expression", event_type="ms.vss-pipelines.run-state-changed-event"
+        ),
+        channel=raw.NotificationChannel(type="EmailHtml"),
+        scope=raw.NotificationScope(id=project_id, type="project"),
+    )
     try:
         created = raw.post_notification_subscription(org_api_call, body)
     except AzureDevOpsError as exc:
@@ -42,7 +41,9 @@ def test_notification_subscription_lifecycle(
         raw.patch_notification_subscription(
             org_api_call,
             created.id,
-            {"description": "pyado integration test (patched)"},
+            raw.NotificationSubscriptionUpdate(
+                description="pyado integration test (patched)"
+            ),
         )
     finally:
         raw.delete_notification_subscription(org_api_call, created.id)

@@ -8,14 +8,17 @@ from uuid import uuid4
 
 import pytest
 
+from pyado.exceptions import AzureDevOpsSessionError
 from pyado.oop import Build
 from pyado.oop.pipelines._build import delete_build_with_leases
 from pyado.oop.pipelines.agent import AgentQueue
 from pyado.oop.pipelines.project_pipelines import ProjectPipelines
 from pyado.raw import (
     AgentQueueInfo,
+    BuildExpand,
     BuildRetentionLease,
     BuildStageState,
+    BuildStatus,
     PipelineDefinitionInfo,
 )
 from tests.oop.conftest import (
@@ -69,6 +72,10 @@ class TestDeleteBuildWithLeases:
         order: list[str] = []
         with (
             patch(
+                "pyado.oop.pipelines._build.get_build_details",
+                return_value=MagicMock(status=BuildStatus.COMPLETED),
+            ),
+            patch(
                 "pyado.oop.pipelines._build.iter_build_leases",
                 return_value=iter(LEASES),
             ),
@@ -87,6 +94,25 @@ class TestDeleteBuildWithLeases:
         assert result == LEASES
         assert order == ["leases", "build"]
         mock_leases.assert_called_once_with(project_call, [1, 2])
+
+
+class TestDeleteRunningBuildKeepsLeases:
+    @staticmethod
+    def test_running_build_is_refused_before_any_lease_is_removed() -> None:
+        project_call = _api_call()
+        build_call = _api_call()
+        with (
+            patch(
+                "pyado.oop.pipelines._build.get_build_details",
+                return_value=MagicMock(status=BuildStatus.IN_PROGRESS),
+            ),
+            patch("pyado.oop.pipelines._build.delete_build_leases") as mock_leases,
+            patch("pyado.oop.pipelines._build.delete_build") as mock_delete,
+            pytest.raises(AzureDevOpsSessionError, match="leases were left"),
+        ):
+            delete_build_with_leases(project_call, build_call, remove_leases=True)
+        mock_leases.assert_not_called()
+        mock_delete.assert_not_called()
 
 
 class TestBuildLifecycle:
@@ -303,3 +329,21 @@ class TestBuildPlanTimelines:
         build._info = build.info.model_copy(update={"orchestration_plan": None})
         with pytest.raises(LookupError):
             build.list_plan_timelines()
+
+
+class TestExpandSurvivesRefresh:
+    @staticmethod
+    def test_get_build_with_expand_refetches_with_the_same_expand() -> None:
+        proj = _make_project()
+        details = _build_details(7)
+        with patch(
+            "pyado.oop.pipelines.project_pipelines.raw.get_build_details",
+            return_value=details,
+        ):
+            build = proj.pipelines.get_build_with_expand(7, BuildExpand.VARIABLES)
+        build.refresh()
+        with patch(
+            "pyado.oop.pipelines.build.raw.get_build_details", return_value=details
+        ) as mock_get:
+            _ = build.info
+        assert mock_get.call_args.kwargs["expand"] == BuildExpand.VARIABLES

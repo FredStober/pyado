@@ -2,12 +2,23 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-from typing import Any
+from enum import StrEnum
 
-from pyado.raw._core import ApiCall
-from pyado.raw.boards.work_item import TeamFieldSettings
+from pydantic import Field
+
+from pyado.raw._core import AdoBaseModel, ApiCall
+from pyado.raw.boards.work_item import (
+    SprintIterationInfo,
+    TeamFieldSettings,
+    iter_sprint_iterations,
+)
 
 __all__ = [
+    "BugsBehavior",
+    "TeamIterationRef",
+    "TeamSettings",
+    "TeamSettingsPatch",
+    "WorkingDay",
     "get_team_iterations",
     "get_team_settings",
     "patch_team_field_values",
@@ -17,49 +28,126 @@ __all__ = [
 _VERSION = "7.1"
 
 
-def get_team_settings(team_api: ApiCall) -> dict[str, Any]:
+class BugsBehavior(StrEnum):
+    """Where bugs appear on the team's backlogs."""
+
+    OFF = "off"
+    AS_REQUIREMENTS = "asRequirements"
+    AS_TASKS = "asTasks"
+
+
+class WorkingDay(StrEnum):
+    """Day of the week."""
+
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+    SUNDAY = "sunday"
+
+
+class TeamIterationRef(AdoBaseModel):
+    """Reference to an iteration node, as used in team settings."""
+
+    id: str
+    name: str | None = None
+    path: str | None = None
+    url: str | None = None
+
+
+class TeamSettings(AdoBaseModel):
+    """Team settings of the Work API.
+
+    Attributes:
+        backlog_iteration: Root iteration of the team's backlog.
+        bugs_behavior: Where bugs are shown.
+        working_days: Days counted as working days.
+        backlog_visibilities: Backlog level (category reference name) ->
+            whether it is shown.
+        default_iteration: Iteration new work items get when the macro does
+            not apply.
+        default_iteration_macro: e.g. ``@currentIteration``.
+        url: Resource URL.
+    """
+
+    backlog_iteration: TeamIterationRef | None = None
+    bugs_behavior: BugsBehavior | None = None
+    working_days: list[WorkingDay] = Field(default_factory=list)
+    backlog_visibilities: dict[str, bool] = Field(default_factory=dict)
+    default_iteration: TeamIterationRef | None = None
+    default_iteration_macro: str | None = None
+    url: str | None = None
+
+
+class TeamSettingsPatch(AdoBaseModel):
+    """Partial update of team settings; unassigned fields are not sent.
+
+    A field assigned ``None`` explicitly is sent as ``null`` (clears it).
+
+    Attributes:
+        backlog_iteration: GUID of the new backlog root iteration.
+        bugs_behavior: Where bugs are shown.
+        working_days: Days counted as working days.
+        backlog_visibilities: Backlog level -> shown.
+        default_iteration: Iteration GUID or path.
+        default_iteration_macro: e.g. ``@currentIteration``.
+    """
+
+    backlog_iteration: str | None = None
+    bugs_behavior: BugsBehavior | None = None
+    working_days: list[WorkingDay] | None = None
+    backlog_visibilities: dict[str, bool] | None = None
+    default_iteration: str | None = None
+    default_iteration_macro: str | None = None
+
+
+def get_team_settings(team_api: ApiCall) -> TeamSettings:
     """Return the team settings for the given team.
 
     Args:
         team_api: ApiCall whose URL is ``{org}/{project_id}/{team_id}/_apis``.
 
     Returns:
-        Dict of raw team settings from the ADO Work API.
+        The team settings.
     """
-    result: dict[str, Any] = team_api.get("work", "teamsettings", version=_VERSION)
-    return result
+    response = team_api.get("work", "teamsettings", version=_VERSION)
+    return TeamSettings.model_validate(response)
 
 
-def patch_team_settings(team_api: ApiCall, body: dict[str, Any]) -> dict[str, Any]:
+def patch_team_settings(team_api: ApiCall, patch: TeamSettingsPatch) -> TeamSettings:
     """Update team settings via PATCH.
 
     Args:
         team_api: ApiCall whose URL is ``{org}/{project_id}/{team_id}/_apis``.
-        body: Partial team settings dict (only changed fields required).
+        patch: Fields to change; unassigned fields are left alone.
 
     Returns:
-        Updated team settings dict from the ADO Work API.
+        Updated team settings.
     """
-    result: dict[str, Any] = team_api.patch(
-        "work", "teamsettings", json=body, version=_VERSION
+    response = team_api.patch(
+        "work",
+        "teamsettings",
+        json=patch.model_dump(mode="json", by_alias=True, exclude_unset=True),
+        version=_VERSION,
     )
-    return result
+    return TeamSettings.model_validate(response)
 
 
-def get_team_iterations(team_api: ApiCall) -> list[dict[str, Any]]:
+def get_team_iterations(team_api: ApiCall) -> list[SprintIterationInfo]:
     """Return the list of iterations the team subscribes to.
+
+    Same endpoint as :func:`~pyado.raw.iter_sprint_iterations`, without the
+    timeframe filter.
 
     Args:
         team_api: ApiCall whose URL is ``{org}/{project_id}/{team_id}/_apis``.
 
     Returns:
-        List of iteration dicts (each has at least ``id`` and ``name``).
+        The subscribed iterations.
     """
-    response: dict[str, Any] = team_api.get(
-        "work", "teamsettings", "iterations", version=_VERSION
-    )
-    result: list[dict[str, Any]] = response.get("value", [])
-    return result
+    return list(iter_sprint_iterations(team_api))
 
 
 def patch_team_field_values(

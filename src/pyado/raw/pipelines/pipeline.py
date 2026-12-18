@@ -16,7 +16,7 @@ from uuid import UUID
 from pydantic import Field, field_serializer
 from pydantic.networks import AnyUrl
 
-from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef
+from pyado.raw._core import AdoBaseModel, ApiCall, _IdentityRef, iter_pages
 from pyado.raw.pipelines.build import (
     BuildId,
     BuildLogId,
@@ -389,12 +389,13 @@ def iter_pipelines(
     Yields:
         PipelineInfo for each pipeline.
     """
-    response = project_api_call.get(
+    for page in iter_pages(
+        project_api_call,
         "pipelines",
         parameters={"orderBy": order_by} if order_by is not None else None,
         version="7.1",
-    )
-    yield from _PipelineListResults.model_validate(response).value
+    ):
+        yield from _PipelineListResults.model_validate(page).value
 
 
 def get_pipeline(
@@ -446,14 +447,20 @@ def iter_pipeline_runs(
     parameters: dict[str, int | str | bool] = {}
     if top is not None:
         parameters["$top"] = top
-    response = project_api_call.get(
+    yielded = 0
+    for page in iter_pages(
+        project_api_call,
         "pipelines",
         str(pipeline_id),
         "runs",
         parameters=parameters or None,
         version="7.1",
-    )
-    yield from _PipelineRunListResults.model_validate(response).value
+    ):
+        for run in _PipelineRunListResults.model_validate(page).value:
+            if top is not None and yielded >= top:
+                return
+            yielded += 1
+            yield run
 
 
 def get_pipeline_run(
@@ -895,9 +902,13 @@ def iter_approvals(
     expose a continuation token, so an unfiltered call silently
     truncates once the project has more than 250 approvals of any
     status. ``state`` is applied server-side before that cap, so pass
-    it whenever possible to get a complete result - e.g.
-    ``state=PipelineApprovalStatus.PENDING`` to reliably enumerate
-    every pending approval.
+    it whenever possible - e.g. ``state=PipelineApprovalStatus.PENDING`` -
+    to get a much more complete result.  It is **not** a guarantee: the
+    endpoint reportedly keeps only a rolling window of recent approvals, so
+    approvals of long-stuck gates may be missing even with that filter while
+    the timeline checkpoint still shows ``inProgress``.  Do not use the
+    absence of an approval as proof that no gate is waiting; cross-check
+    the build timeline.
 
     Args:
         project_api_call: Project-level ADO API call.

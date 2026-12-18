@@ -5,7 +5,7 @@
 from typing import TYPE_CHECKING
 
 from pyado import raw
-from pyado.oop.boards._classification import _relative_path
+from pyado.oop.boards._classification import _relative_path, _security_token
 from pyado.raw import (
     ClassificationNode,
     ClassificationNodePatchRequest,
@@ -69,6 +69,21 @@ class Area:
         return self.info.id
 
     @property
+    def security_token(self) -> str:
+        """Security token of this node.
+
+        Use it with the ``CSS`` security namespace
+        (``org.get_security_namespace("CSS")``).  Costs one request per
+        ancestor of the node.
+        """
+        return _security_token(
+            self._project,
+            ClassificationNodeUrlType.AREAS,
+            self._relative_path,
+            self.info.identifier,
+        )
+
+    @property
     def name(self) -> str:
         """Node name (e.g. ``"Team A"``)."""
         return self.info.name
@@ -130,12 +145,19 @@ class Area:
         )
         self._relative_path = _relative_path(self._info.path)
 
-    def delete(self) -> None:
-        """Delete this area node."""
+    def delete(self, *, reclassify_to: "Area | None" = None) -> None:
+        """Delete this area node.
+
+        Args:
+            reclassify_to: The area that takes over the work items of this
+                node.  Required when work items are assigned to this node,
+                otherwise ADO refuses the delete.
+        """
         raw.delete_classification_node(
             self._project.api_call,
             self._relative_path,
             node_type=ClassificationNodeUrlType.AREAS,
+            reclassify_id=reclassify_to.id if reclassify_to is not None else None,
         )
 
     def create_child(self, name: str) -> "Area":

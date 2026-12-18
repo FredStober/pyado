@@ -231,3 +231,16 @@ class TestListTeamMembers:
             result = list_team_members(api_call, "proj-id", "team-id")
         assert result == []
         m.assert_called_once_with(api_call, "proj-id", "team-id")
+
+
+class TestIterTeamMembersPaging:
+    def test_reads_every_skip_page(self, api_call: ApiCall) -> None:
+        pages = [
+            _make_mock_response({"value": [_make_member_dict("m1", "Alice")]}),
+            _make_mock_response({"value": [_make_member_dict("m2", "Bob")]}),
+            _make_mock_response({"value": []}),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = list(iter_team_members(api_call, "P", "t"))
+        assert [m.identity.display_name for m in result] == ["Alice", "Bob"]
+        assert req.call_args_list[1].kwargs["params"]["$skip"] == 1

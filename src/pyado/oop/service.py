@@ -4,7 +4,8 @@
 
 import os
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any, TypeVar, cast
+from types import TracebackType
+from typing import TYPE_CHECKING, Any, Self, TypeVar, cast
 from urllib.parse import parse_qs, unquote, urlparse
 
 import requests
@@ -14,8 +15,10 @@ from pyado.oop.project import Project
 from pyado.raw import ApiCall, BuildId, PullRequestId, WorkItemId
 from pyado.raw._core import (
     _ADO_URL_ADAPTER,
+    RetryPolicy,
     _setup_session,
     check_org_name,
+    mount_retries,
 )
 
 if TYPE_CHECKING:
@@ -28,7 +31,8 @@ if TYPE_CHECKING:
 
 __all__ = ["AzureDevOpsService"]
 
-_ADO_BASE_URL = "https://dev.azure.com"
+_ADO_HOST = "dev.azure.com"
+_ADO_BASE_URL = f"https://{_ADO_HOST}"
 _SEARCH_BASE_URL = "https://almsearch.dev.azure.com"
 _T = TypeVar("_T")
 
@@ -37,7 +41,8 @@ def _parse_ado_project(url: str) -> tuple[str, list[str]]:
     """Parse an ADO URL and return the project name and remaining path segments.
 
     Supports both ``dev.azure.com`` and legacy ``{org}.visualstudio.com``
-    URL forms.
+    URL forms.  User info (``https://{org}@dev.azure.com/...``, as in git
+    clone URLs) and ports are ignored.
 
     Args:
         url: ADO URL to parse.
@@ -50,7 +55,7 @@ def _parse_ado_project(url: str) -> tuple[str, list[str]]:
             path does not contain enough segments to identify a project.
     """
     parsed = urlparse(url)
-    host = parsed.netloc.lower()
+    host = (parsed.hostname or "").lower()
     segments = [s for s in parsed.path.split("/") if s]
     err_msg = f"Cannot parse ADO URL: {url!r}"
     if host == "dev.azure.com":
@@ -253,6 +258,8 @@ class AzureDevOpsService:
         bearer_token: str | None = None,
         azure_credentials: "TokenCredential | None" = None,
         session: requests.Session | None = None,
+        trust_env: bool = False,
+        retries: RetryPolicy | None = None,
     ) -> None:
         """Construct the service.
 
@@ -278,6 +285,16 @@ class AzureDevOpsService:
                 provided, auth is configured on it via :func:`_setup_session`.
                 When ``None`` (default), a plain :class:`requests.Session` is
                 created and configured via :func:`_setup_session`.
+            retries: Retry throttled requests (HTTP 429, honouring
+                ``Retry-After``) according to this policy.  Replaces the
+                ``https://`` adapter of the session.  ``None`` (default)
+                never retries a 429.  Independent of this, GET, PUT and
+                DELETE are attempted up to three times on connection resets
+                and on 502/503/504.
+            trust_env: Let ``requests`` read ``HTTPS_PROXY``,
+                ``REQUESTS_CA_BUNDLE``, ``SSL_CERT_FILE`` and netrc from the
+                environment.  Defaults to ``False`` (netrc credentials could
+                override the ADO token).
 
         Raises:
             ValueError: If more than one of ``pat``, ``bearer_token``, or
@@ -313,6 +330,12 @@ class AzureDevOpsService:
         # Extract bare org name from a full URL if needed.
         parsed = urlparse(raw_org)
         if parsed.scheme:
+            if parsed.hostname and parsed.hostname.lower() != _ADO_HOST:
+                err_msg = (
+                    f"Unsupported host in org_url {raw_org!r}: only "
+                    f"https://{_ADO_HOST}/<org> is supported."
+                )
+                raise ValueError(err_msg)
             resolved_org = parsed.path.strip("/").rsplit("/", 1)[-1]
         else:
             resolved_org = raw_org
@@ -327,7 +350,10 @@ class AzureDevOpsService:
             pat=pat,
             bearer_token=bearer_token,
             azure_credentials=azure_credentials,
+            trust_env=trust_env,
         )
+        if retries is not None:
+            mount_retries(self._session, retries)
 
         self._org_api_call = ApiCall(
             session=self._session,
@@ -338,6 +364,35 @@ class AzureDevOpsService:
         self._cache: dict[str, Any] = {}
         self._org_view: Organization | None = None
         self._oop_api = _OopApi(self._org_name, self._cache, self._session)
+
+    # ------------------------------------------------------------------
+    # Lifecycle
+    # ------------------------------------------------------------------
+
+    def close(self) -> None:
+        """Close the underlying HTTP session.
+
+        Also closes a session passed in through ``session=``.  The service
+        must not be used afterwards.
+        """
+        self._session.close()
+
+    def __enter__(self) -> Self:
+        """Enter the context manager.
+
+        Returns:
+            This service.
+        """
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Close the session on leaving the ``with`` block."""
+        self.close()
 
     # ------------------------------------------------------------------
     # Properties

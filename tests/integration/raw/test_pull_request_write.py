@@ -4,10 +4,11 @@
 
 import random
 import time
+from collections.abc import Callable
 from uuid import UUID
 
 from pyado import raw
-from pyado.exceptions import AzureDevOpsBadRequestError, AzureDevOpsError
+from pyado.exceptions import AzureDevOpsError
 from pyado.raw import (
     GitChangeType,
     PullRequestMergeStrategy,
@@ -871,32 +872,56 @@ def _exercise_cherry_pick_and_revert(
         _delete_branch(repo_api_call, rv_target)
 
 
+def _wait_until_done(status: Callable[[], raw.GitAsyncOperationStatus]) -> None:
+    """Poll an asynchronous git operation (up to 30 s).
+
+    The generated branch is created while the operation runs; cleaning up
+    before it is done would leave the branch behind.
+    """
+    running = {
+        raw.GitAsyncOperationStatus.QUEUED,
+        raw.GitAsyncOperationStatus.IN_PROGRESS,
+    }
+    for _ in range(60):
+        if status() not in running:
+            return
+        time.sleep(0.5)
+
+
 def _cherry_pick_and_revert(
     repo_api_call: raw.ApiCall,
     smoke_branch: str,
     cp_target: str,
     rv_target: str,
 ) -> None:
-    """Call post/get cherry-pick and post/get revert (bodies may be rejected)."""
-    try:
-        cp_resp = raw.post_git_cherry_pick(
+    """Cherry-pick and revert the head commit of *smoke_branch* (measured body)."""
+    refs = list(
+        raw.iter_refs(
             repo_api_call,
-            raw.GitCherryPickRequest(onto=smoke_branch, cherry_pick_ref=cp_target),
+            raw.GitRefFilter(name_filter=smoke_branch.removeprefix("refs/")),
         )
-        if cp_resp.cherry_pick_id is not None:
-            raw.get_git_cherry_pick(repo_api_call, cp_resp.cherry_pick_id)
-    except AzureDevOpsBadRequestError as exc:
-        console.print(f"  cherry-pick skipped: {exc}")
+    )
+    head = next(r.object_id for r in refs if r.name == smoke_branch)
+    source = raw.GitAsyncOperationSource.from_commits([head])
+    cp_resp = raw.post_git_cherry_pick(
+        repo_api_call,
+        raw.GitCherryPickRequest(
+            generated_ref_name=cp_target, onto_ref_name=smoke_branch, source=source
+        ),
+    )
+    cp_id = cp_resp.cherry_pick_id
+    assert cp_id is not None
+    _wait_until_done(lambda: raw.get_git_cherry_pick(repo_api_call, cp_id).status)
 
-    try:
-        rv_resp = raw.post_git_revert(
-            repo_api_call,
-            raw.GitRevertRequest(onto=smoke_branch, revert_ref=rv_target),
-        )
-        if rv_resp.revert_id is not None:
-            raw.get_git_revert(repo_api_call, rv_resp.revert_id)
-    except AzureDevOpsBadRequestError as exc:
-        console.print(f"  revert skipped: {exc}")
+    rv_resp = raw.post_git_revert(
+        repo_api_call,
+        raw.GitRevertRequest(
+            generated_ref_name=rv_target, onto_ref_name=smoke_branch, source=source
+        ),
+    )
+    rv_id = rv_resp.revert_id
+    assert rv_id is not None
+    _wait_until_done(lambda: raw.get_git_revert(repo_api_call, rv_id).status)
 
 
 def test_git_merge_cherry_pick_revert(

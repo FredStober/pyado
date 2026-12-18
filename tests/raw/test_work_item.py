@@ -1075,6 +1075,21 @@ class TestDeleteClassificationNode:
         assert mock_req.call_args.args[0] == "DELETE"
 
     @staticmethod
+    def test_reclassify_id_is_sent_as_query_parameter(api_call: ApiCall) -> None:
+        """``$reclassifyId`` moves the work items to the given node."""
+        mock_response = _make_mock_response(None)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            delete_classification_node(
+                api_call,
+                "Sprint 1",
+                node_type=ClassificationNodeUrlType.AREAS,
+                reclassify_id=42,
+            )
+        assert mock_req.call_args.kwargs["params"]["$reclassifyId"] == 42
+
+    @staticmethod
     def test_url_contains_node_type_and_path(api_call: ApiCall) -> None:
         """Request URL contains the node type and path."""
         mock_response = _make_mock_response(None)
@@ -1500,6 +1515,7 @@ class TestSmokeIterSprintIterations:
         with patch.object(requests.Session, "request", return_value=mock_response):
             result = list(iter_sprint_iterations(api_call))
         sprint = result[0]
+        assert sprint.attributes is not None
         assert sprint.attributes.timeframe == "current"
         assert sprint.attributes.start_date is not None
 
@@ -1599,3 +1615,60 @@ class TestPostSendMail:
             "tempQueryId": "",
             "projectId": "ICS",
         }
+
+
+class TestIterWorkItemRevisionsPaging:
+    def test_reads_every_skip_page(self, work_item_api_call: ApiCall) -> None:
+        revision = {"id": WORK_ITEM_ID, "fields": {"System.Title": "v"}}
+        pages = [
+            _make_mock_response({"value": [revision, revision]}),
+            _make_mock_response({"value": [{**revision, "rev": 3}]}),
+            _make_mock_response({"value": []}),
+        ]
+        with patch.object(requests.Session, "request", side_effect=pages) as req:
+            result = list(iter_work_item_revisions(work_item_api_call))
+        assert len(result) == 3
+        assert req.call_args_list[1].kwargs["params"]["$skip"] == 2
+
+
+class TestSparseTeamModels:
+    """Optional fields ADO may leave out (undated iterations, no default area)."""
+
+    @staticmethod
+    def test_iteration_without_attributes_parses() -> None:
+        info = SprintIterationInfo.model_validate(
+            {"id": str(uuid4()), "name": "Backlog", "path": "P\\Backlog"}
+        )
+        assert info.attributes is None
+
+    @staticmethod
+    def test_undated_iteration_without_time_frame_parses() -> None:
+        info = SprintIterationInfo.model_validate(
+            {
+                "id": str(uuid4()),
+                "name": "Backlog",
+                "path": "P\\Backlog",
+                "attributes": {},
+            }
+        )
+        assert info.attributes is not None
+        assert info.attributes.timeframe is None
+
+    @staticmethod
+    def test_team_field_settings_without_default_value_parses() -> None:
+        assert TeamFieldSettings.model_validate({"values": []}).default_value is None
+
+    @staticmethod
+    def test_classification_paths_use_slashes_on_the_wire(api_call: ApiCall) -> None:
+        mock_response = _make_mock_response(None)
+        with patch.object(
+            requests.Session, "request", return_value=mock_response
+        ) as mock_req:
+            delete_classification_node(
+                api_call,
+                "Release 1\\Sprint 2",
+                node_type=ClassificationNodeUrlType.ITERATIONS,
+            )
+        url = mock_req.call_args.kwargs["url"]
+        assert "Release%201/Sprint%202" in url
+        assert "%5C" not in url

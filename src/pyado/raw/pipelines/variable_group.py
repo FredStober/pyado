@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import Field
 
-from pyado.raw._core import AdoBaseModel, ApiCall
+from pyado.raw._core import AdoBaseModel, ApiCall, iter_pages
 
 __all__ = [
     "UserId",
@@ -24,6 +24,7 @@ __all__ = [
     "get_variable_group_api_call",
     "get_variable_group_details",
     "iter_variable_group_details",
+    "list_variable_group_details",
     "post_variable_group",
     "put_variable_group",
 ]
@@ -62,7 +63,7 @@ class VariableGroupProjectReference(AdoBaseModel):
     project_reference: _VgProjectRef
 
 
-class VariableGroupInfo(AdoBaseModel, extra="forbid"):
+class VariableGroupInfo(AdoBaseModel, extra="allow"):
     """Type to store variable group details."""
 
     created_by: VariableGroupUserInfo
@@ -119,13 +120,13 @@ def iter_variable_group_details(
     Yields:
         VariableGroupInfo objects for each variable group in the project.
     """
-    response = project_api_call.get(
+    for page in iter_pages(
+        project_api_call,
         "distributedtask",
         "variablegroups",
         version="7.1",
-    )
-    results = _VariableGroupInfoResults.model_validate(response)
-    yield from results.value
+    ):
+        yield from _VariableGroupInfoResults.model_validate(page).value
 
 
 def get_variable_group_api_call(

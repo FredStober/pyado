@@ -20,6 +20,7 @@ from pyado.raw._core import (
     Segment,
     _IdentityRef,
     _tag_name_error,
+    iter_pages,
 )
 from pyado.raw.boards.work_item import WorkItemRef, _WorkItemRefResults
 from pyado.raw.core.download import get_ado_url_bytes
@@ -77,6 +78,7 @@ __all__ = [
     "iter_build_artifacts",
     "iter_build_leases",
     "iter_build_logs",
+    "iter_build_stage_timeline_records",
     "iter_build_tags",
     "iter_build_work_item_ids",
     "iter_builds",
@@ -327,7 +329,7 @@ class BuildAttemptInfo(AdoBaseModel, extra="ignore"):
     record_id: TaskId
 
 
-class BuildIssue(AdoBaseModel, extra="forbid"):
+class BuildIssue(AdoBaseModel, extra="allow"):
     """Type for build message issues."""
 
     category: str | None = None
@@ -824,6 +826,36 @@ def iter_timeline_records(
     yield from results.records
 
 
+def iter_build_stage_timeline_records(
+    build_api_call: ApiCall,
+    timeline_id: TimelineId,
+    stage_name: str,
+) -> Iterator[BuildRecordInfo]:
+    """Iterate over the timeline records of one stage (REST ``7.2-preview.1``).
+
+    ``GET build/builds/{id}/Timeline/{timelineId}/stages/{stage}``: the records
+    of that stage and everything below it, without reading the whole timeline.
+    Only this endpoint uses the preview version; measured to answer HTTP 200
+    on ``dev.azure.com``.
+
+    Args:
+        build_api_call: Build-level ADO API call (from get_build_api_call).
+        timeline_id: Id of the build's timeline (``Timeline.id``, the plan id).
+        stage_name: Name of the stage (the ``identifier`` of its record).
+
+    Yields:
+        BuildRecordInfo for the stage record and its descendants.
+    """
+    response = build_api_call.get(
+        "Timeline",
+        str(timeline_id),
+        "stages",
+        Segment(stage_name),
+        version="7.2-preview.1",
+    )
+    yield from _BuildRecordInfoResults.model_validate(response).records
+
+
 def get_build_details(
     build_api_call: ApiCall,
     *,
@@ -922,6 +954,10 @@ def iter_builds(
         search_criteria: Optional search criteria model; only non-None
             fields are forwarded as query parameters.
 
+    All pages are read (``x-ms-continuationtoken``), so without
+    ``search_criteria.top`` the result is complete, not just the first page.
+    With ``top`` at most that many builds are yielded.
+
     Yields:
         BuildDetails for each matching build run.
     """
@@ -930,13 +966,16 @@ def iter_builds(
         if search_criteria
         else {}
     )
-    response = project_api_call.get(
-        "build",
-        "builds",
-        parameters=parameters,
-        version="7.1",
-    )
-    yield from _BuildDetailsResults.model_validate(response).value
+    limit = search_criteria.top if search_criteria else None
+    yielded = 0
+    for page in iter_pages(
+        project_api_call, "build", "builds", parameters=parameters, version="7.1"
+    ):
+        for build in _BuildDetailsResults.model_validate(page).value:
+            if limit is not None and yielded >= limit:
+                return
+            yielded += 1
+            yield build
 
 
 def post_build(

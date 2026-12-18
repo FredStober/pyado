@@ -67,6 +67,12 @@ class WorkItem:
     with the current API state. Call :meth:`refresh` to re-fetch the info
     from the API at any time.
 
+    :meth:`update` adopts the response of its PATCH, so a following property
+    access costs no request.  The other mutators (tags, comments, links,
+    attachments, ...) discard the cached info; the next property access then
+    costs one extra GET.  In a loop over many work items, read the properties
+    you need before mutating, or accept one GET per item.
+
     Attributes:
         _project: The Project this work item belongs to.
         _api_call: Work-item-level API call used by all operations.
@@ -93,6 +99,7 @@ class WorkItem:
         self._project = project
         self._api_call = work_item_api_call
         self._info: WorkItemInfo | None = info
+        self._id: WorkItemId = info.id
         self._expand = expand
 
     # ------------------------------------------------------------------
@@ -108,8 +115,8 @@ class WorkItem:
 
     @property
     def id(self) -> WorkItemId:
-        """Numeric work item ID."""
-        return self.info.id
+        """Numeric work item ID (known from construction, no request)."""
+        return self._id
 
     @property
     def title(self) -> str | None:

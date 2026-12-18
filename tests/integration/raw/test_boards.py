@@ -36,7 +36,7 @@ def test_boards_roundtrip(
     boards = raw.get_boards(team_api)
     if not boards:
         pytest.skip(reason="team has no boards")
-    board_id = str(boards[0]["id"])
+    board_id = boards[0].id
 
     columns = raw.get_board_columns(team_api, board_id)
     rows = raw.get_board_rows(team_api, board_id)
@@ -66,7 +66,10 @@ def test_team_settings_roundtrip(
 
     try:
         raw.patch_team_settings(
-            team_api, {"bugsBehavior": settings.get("bugsBehavior", "off")}
+            team_api,
+            raw.TeamSettingsPatch(
+                bugs_behavior=settings.bugs_behavior or raw.BugsBehavior.OFF
+            ),
         )
         raw.patch_team_field_values(team_api, field_settings)
     except AzureDevOpsError as exc:

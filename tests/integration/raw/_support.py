@@ -53,7 +53,7 @@ def _load_config() -> tuple[str, str, str]:
         Tuple of (org_url, project_name, access_token) where org_url is the
         base organisation URL without a trailing slash or ``/_apis`` suffix.
     """
-    cfg_path = pathlib.Path("test.json")
+    cfg_path = pathlib.Path(__file__).resolve().parents[3] / "test.json"
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
     token: str = cfg["access_token"]
     org = cfg["org"]

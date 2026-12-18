@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from requests.adapters import HTTPAdapter
 
 from pyado.oop import (
     AzureDevOpsService,
@@ -16,7 +17,7 @@ from pyado.oop import (
     Repository,
     WorkItem,
 )
-from pyado.raw import ApiCall
+from pyado.raw import ApiCall, RetryPolicy
 from tests.oop.conftest import (
     ORG_NAME,
     ORG_URL,
@@ -135,6 +136,12 @@ class TestAzureDevOpsServiceInitPaths:
         svc = AzureDevOpsService(org_url=f"https://dev.azure.com/{ORG_NAME}", pat=TOKEN)
         assert svc.oop_api.org_name == ORG_NAME
 
+    def test_raises_when_org_url_has_another_host(self) -> None:
+        with pytest.raises(ValueError, match="Unsupported host"):
+            AzureDevOpsService(
+                org_url=f"https://{ORG_NAME}.visualstudio.com/{ORG_NAME}", pat=TOKEN
+            )
+
     def test_raises_when_org_url_yields_empty_org(self) -> None:
         with pytest.raises(ValueError, match="Cannot extract"):
             AzureDevOpsService(org_url="https://", pat=TOKEN)
@@ -209,7 +216,7 @@ class TestGetPullRequestByUrl:
 
     def _patch_repo_and_pr(self) -> tuple[MagicMock, MagicMock]:
         """Return (mock_iter_repos, mock_get_pr_details) patches ready to start."""
-        mock_iter = MagicMock(return_value=iter([_repo_info()]))
+        mock_iter = MagicMock(return_value=_repo_info())
         mock_details = MagicMock(return_value=_pr_created(42))
         return mock_iter, mock_details
 
@@ -217,9 +224,7 @@ class TestGetPullRequestByUrl:
         svc = _make_service()
         mock_iter, mock_details = self._patch_repo_and_pr()
         with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-            ),
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter),
             patch(
                 "pyado.oop.repos.repository.raw.get_pull_request_details", mock_details
             ),
@@ -232,9 +237,7 @@ class TestGetPullRequestByUrl:
         svc = _make_service()
         mock_iter, mock_details = self._patch_repo_and_pr()
         with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-            ),
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter),
             patch(
                 "pyado.oop.repos.repository.raw.get_pull_request_details", mock_details
             ),
@@ -247,9 +250,7 @@ class TestGetPullRequestByUrl:
         svc = _make_service()
         mock_iter, mock_details = self._patch_repo_and_pr()
         with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-            ),
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter),
             patch(
                 "pyado.oop.repos.repository.raw.get_pull_request_details", mock_details
             ),
@@ -296,36 +297,39 @@ class TestGetPullRequestByUrl:
             svc.get_pull_request_by_url(f"https://{ORG_NAME}.visualstudio.com/")
 
 
+class TestTrustEnv:
+    def test_default_ignores_environment(self) -> None:
+        assert _make_service().api_call.session.trust_env is False
+
+    def test_opt_in(self) -> None:
+        svc = AzureDevOpsService(org=ORG_NAME, pat=TOKEN, trust_env=True)
+        assert svc.api_call.session.trust_env is True
+
+
 class TestGetRepositoryByUrl:
     _REPO_URL = f"{ORG_URL}/TestProject/_git/myrepo"
     _VS_REPO_URL = f"https://{ORG_NAME}.visualstudio.com/TestProject/_git/myrepo"
 
     def test_returns_repository(self) -> None:
         svc = _make_service()
-        mock_iter = MagicMock(return_value=iter([_repo_info()]))
-        with patch(
-            "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-        ):
+        mock_iter = MagicMock(return_value=_repo_info())
+        with patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter):
             repo = svc.get_repository_by_url(self._REPO_URL)
         assert isinstance(repo, Repository)
         assert repo.name == "myrepo"
 
     def test_visualstudio_url_is_accepted(self) -> None:
         svc = _make_service()
-        mock_iter = MagicMock(return_value=iter([_repo_info()]))
-        with patch(
-            "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-        ):
+        mock_iter = MagicMock(return_value=_repo_info())
+        with patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter):
             repo = svc.get_repository_by_url(self._VS_REPO_URL)
         assert isinstance(repo, Repository)
 
     def test_pr_url_resolves_to_repository(self) -> None:
         svc = _make_service()
         pr_url = f"{ORG_URL}/TestProject/_git/myrepo/pullrequest/42"
-        mock_iter = MagicMock(return_value=iter([_repo_info()]))
-        with patch(
-            "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-        ):
+        mock_iter = MagicMock(return_value=_repo_info())
+        with patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter):
             repo = svc.get_repository_by_url(pr_url)
         assert isinstance(repo, Repository)
         assert repo.name == "myrepo"
@@ -496,10 +500,8 @@ class TestProjectFromUrl:
 
     def test_by_url_methods_use_the_cached_project(self) -> None:
         svc = _make_service()
-        mock_iter = MagicMock(return_value=iter([_repo_info()]))
-        with patch(
-            "pyado.oop.repos.project_repos.raw.iter_repository_details", mock_iter
-        ):
+        mock_iter = MagicMock(return_value=_repo_info())
+        with patch("pyado.oop.repos.project_repos.raw.get_repository_info", mock_iter):
             repo = svc.get_repository_by_url(f"{ORG_URL}/My%20Proj/_git/myrepo")
         assert repo.project is svc._project_for_url_name("My%20Proj")
 
@@ -517,3 +519,50 @@ class TestOopApiSearchCalls:
         assert isinstance(result, ApiCall)
         assert "almsearch.dev.azure.com" in str(result.url)
         assert "MyProject" in str(result.url)
+
+
+class TestLifecycle:
+    def test_close_closes_the_session(self) -> None:
+        session = requests.Session()
+        svc = AzureDevOpsService(org=ORG_NAME, pat=TOKEN, session=session)
+        with patch.object(session, "close") as mock_close:
+            svc.close()
+        mock_close.assert_called_once_with()
+
+    def test_context_manager_closes_on_exit(self) -> None:
+        session = requests.Session()
+        with (
+            patch.object(session, "close") as mock_close,
+            AzureDevOpsService(org=ORG_NAME, pat=TOKEN, session=session) as svc,
+        ):
+            assert isinstance(svc, AzureDevOpsService)
+            mock_close.assert_not_called()
+        mock_close.assert_called_once_with()
+
+
+class TestCloneUrlUserinfo:
+    def test_clone_url_with_userinfo_is_accepted(self) -> None:
+        svc = _make_service()
+        url = f"https://{ORG_NAME}@dev.azure.com/{ORG_NAME}/TestProject/_git/myrepo"
+        with patch(
+            "pyado.oop.repos.project_repos.raw.get_repository_info",
+            return_value=_repo_info(),
+        ):
+            repo = svc.get_repository_by_url(url)
+        assert repo.name == "myrepo"
+
+
+class TestRetriesOption:
+    def test_default_does_not_mount_a_retry_adapter(self) -> None:
+        svc = _make_service()
+        adapter = svc.api_call.session.get_adapter("https://dev.azure.com/x")
+        assert isinstance(adapter, HTTPAdapter)
+        assert adapter.max_retries.total == 0
+
+    def test_policy_is_mounted_on_the_session(self) -> None:
+        svc = AzureDevOpsService(
+            org=ORG_NAME, pat=TOKEN, retries=RetryPolicy(max_retries=7)
+        )
+        adapter = svc.api_call.session.get_adapter("https://dev.azure.com/x")
+        assert isinstance(adapter, HTTPAdapter)
+        assert adapter.max_retries.total == 7

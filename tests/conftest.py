@@ -17,6 +17,16 @@ ACCESS_TOKEN = "test_token"
 NOW_ISO = "2024-01-15T12:00:00+00:00"
 
 
+def pytest_addoption(parser: pytest.Parser) -> None:
+    """Add ``--integration``: run the live tests in ``tests/integration``."""
+    parser.addoption(
+        "--integration",
+        action="store_true",
+        default=False,
+        help="run the live integration tests (needs test.json; some tests write)",
+    )
+
+
 @pytest.fixture
 def api_call() -> ApiCall:
     """Return a minimal ApiCall instance.

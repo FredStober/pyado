@@ -29,6 +29,7 @@ __all__ = [
     "TestAttachmentInfo",
     "TestAttachmentRequest",
     "TestAttachmentType",
+    "TestCaseNameRef",
     "TestIdentity",
     "TestOutcome",
     "TestResultCreate",
@@ -138,7 +139,11 @@ class _BuildRef(AdoBaseModel):
     id: BuildId
 
 
-class _NameRef(AdoBaseModel):
+class TestCaseNameRef(AdoBaseModel):
+    """Reference to a test case by name, as used in ``TestResultCreate``."""
+
+    __test__ = False
+
     name: str
 
 
@@ -219,7 +224,7 @@ class TestResultCreate(AdoBaseModel):
 
     test_case_title: str
     automated_test_name: str
-    test_case: _NameRef
+    test_case: TestCaseNameRef
     outcome: TestOutcome
     state: str = "Completed"
     started_date: datetime | None = None

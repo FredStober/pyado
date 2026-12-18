@@ -12,6 +12,7 @@ from pyado.raw import (
     AccessLevel,
     AgentPoolInfo,
     ConnectionData,
+    DownloadedContent,
     GraphGroup,
     GraphMembership,
     GraphUser,
@@ -20,7 +21,11 @@ from pyado.raw import (
     HookSubscriptionInfo,
     HookSubscriptionUpdateRequest,
     IdentityInfo,
+    NotificationChannel,
+    NotificationFilter,
     NotificationSubscription,
+    NotificationSubscriptionCreate,
+    NotificationSubscriptionUpdate,
     PersonalAccessToken,
     UserEntitlement,
     UserEntitlementCreateRequest,
@@ -31,7 +36,9 @@ from tests.oop.conftest import (
     _make_graph_group,
     _make_identity_info,
     _make_service,
+    _pr_created,
     _project_info,
+    _repo_info,
 )
 
 
@@ -49,6 +56,15 @@ class TestOrganization:
             proj = svc.org.get_project("ICS")
         assert isinstance(proj, Project)
         assert proj.name == "ICS"
+
+    def test_get_project_lazy_is_lazy_and_shares_the_get_project_cache(self) -> None:
+        svc = _make_service()
+        with patch("pyado.oop.organization.raw.get_project") as mock_get:
+            mock_get.return_value = _project_info("ICS")
+            lazy = svc.org.get_project("ICS", lazy=True)
+            assert svc.org.get_project("ICS", lazy=True) is lazy
+            assert svc.org.get_project("ICS") is lazy
+        mock_get.assert_not_called()
 
     def test_get_project_returns_same_instance(self) -> None:
         svc = _make_service()
@@ -102,16 +118,17 @@ class TestOrganizationIdentity:
     def test_get_identities_delegates(self) -> None:
         svc = _make_service()
         with patch("pyado.oop.organization.raw.get_identities") as mock_ids:
-            mock_ids.return_value = [_make_identity_info()]
-            result = svc.org.get_identities(["vssgp.abc"])
-        assert len(result) == 1
-        assert isinstance(result[0], IdentityInfo)
+            mock_ids.return_value = {"vssgp.abc": _make_identity_info()}
+            result = svc.org.get_identities(["vssgp.abc"], strict=True)
+        assert list(result) == ["vssgp.abc"]
+        assert isinstance(result["vssgp.abc"], IdentityInfo)
         mock_ids.assert_called_once()
+        assert mock_ids.call_args.kwargs == {"strict": True}
 
     def test_get_identities_uses_vssps_url(self) -> None:
         svc = _make_service()
         with patch("pyado.oop.organization.raw.get_identities") as mock_ids:
-            mock_ids.return_value = []
+            mock_ids.return_value = {}
             svc.org.get_identities([])
         passed_api_call = mock_ids.call_args[0][0]
         assert f"vssps.dev.azure.com/{ORG_NAME}" in str(passed_api_call.url)
@@ -588,3 +605,70 @@ class TestOrganizationTokensAndDownload:
         ) as mock_dl:
             assert svc.org.download_url("https://dev.azure.com/o/x") == b"x"
         assert mock_dl.call_args.args[1] == "https://dev.azure.com/o/x"
+
+    def test_download_url_with_type_delegates(self) -> None:
+        svc = _make_service()
+        content = DownloadedContent(content=b"x", content_type="image/png")
+        with patch(
+            "pyado.oop.organization.raw.get_ado_url_content", return_value=content
+        ) as mock_dl:
+            result = svc.org.download_url_with_type("https://dev.azure.com/o/x")
+        assert result is content
+        assert mock_dl.call_args.args[1] == "https://dev.azure.com/o/x"
+
+
+class TestOrganizationGetPullRequest:
+    def test_resolves_project_and_wraps(self) -> None:
+        svc = _make_service()
+        info = _pr_created(4402)
+        with (
+            patch("pyado.oop.organization.raw.get_pull_request_by_id") as mock_get,
+            patch("pyado.oop.organization.raw.get_project") as mock_project,
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info") as mock_repo,
+        ):
+            mock_get.return_value = info
+            mock_project.return_value = _project_info("TestProject")
+            mock_repo.return_value = _repo_info()
+            pr = svc.org.get_pull_request(4402)
+        assert pr.id == 4402
+        assert pr.project.name == "TestProject"
+        assert str(mock_get.call_args.args[0].url).endswith("/_apis")
+
+    def test_missing_project_raises_value_error(self) -> None:
+        svc = _make_service()
+        info = _pr_created(1)
+        info.repository.project = None
+        with (
+            patch(
+                "pyado.oop.organization.raw.get_pull_request_by_id",
+                return_value=info,
+            ),
+            pytest.raises(ValueError, match="project"),
+        ):
+            svc.org.get_pull_request(1)
+
+
+class TestOrganizationNotifications:
+    def test_crud_methods_delegate(self) -> None:
+        svc = _make_service()
+        create = NotificationSubscriptionCreate(
+            filter=NotificationFilter(type="Expression"),
+            channel=NotificationChannel(type="EmailHtml"),
+        )
+        update = NotificationSubscriptionUpdate(status="enabled")
+        with (
+            patch("pyado.oop.organization.raw.get_notification_subscription") as g,
+            patch("pyado.oop.organization.raw.post_notification_subscription") as p,
+            patch("pyado.oop.organization.raw.patch_notification_subscription") as u,
+            patch("pyado.oop.organization.raw.delete_notification_subscription") as d,
+        ):
+            assert svc.org.get_notification_subscription("5") is g.return_value
+            assert svc.org.create_notification_subscription(create) is p.return_value
+            assert (
+                svc.org.update_notification_subscription("5", update) is u.return_value
+            )
+            svc.org.delete_notification_subscription("5")
+        g.assert_called_once_with(svc.org.api_call, "5")
+        p.assert_called_once_with(svc.org.api_call, create)
+        u.assert_called_once_with(svc.org.api_call, "5", update)
+        d.assert_called_once_with(svc.org.api_call, "5")

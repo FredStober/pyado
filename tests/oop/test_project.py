@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.oop import (
     AgentQueue,
     Area,
@@ -45,6 +46,7 @@ from pyado.raw import (
     PipelineDefinitionInfo,
     ProcessDetail,
     ProjectInfo,
+    PullRequestProjectRef,
     PullRequestSearchCriteria,
     PullRequestStatus,
     SecureFileInfo,
@@ -175,65 +177,58 @@ class TestProject:
 class TestProjectRepos:
     def test_get_repository_found(self) -> None:
         proj = _make_project()
-        with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_get,
-        ):
-            mock_iter.return_value = iter([_repo_info("myrepo")])
-            mock_get.return_value = _api_call()
+        with patch(
+            "pyado.oop.repos.project_repos.raw.get_repository_info"
+        ) as mock_info:
+            mock_info.return_value = _repo_info("myrepo")
             repo = proj.repos.get_repository("myrepo")
         assert repo.name == "myrepo"
+        assert str(mock_info.call_args.args[0].url).endswith("/git/repositories/myrepo")
 
-    def test_get_repository_not_found(self) -> None:
+    def test_get_repository_caches_instance(self) -> None:
+        proj = _make_project()
+        with patch(
+            "pyado.oop.repos.project_repos.raw.get_repository_info"
+        ) as mock_info:
+            mock_info.return_value = _repo_info("myrepo")
+            first = proj.repos.get_repository("myrepo")
+            second = proj.repos.get_repository("myrepo")
+        assert first is second
+
+    def test_get_repository_not_found_raises(self) -> None:
         proj = _make_project()
         with (
             patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_get,
+                "pyado.oop.repos.project_repos.raw.get_repository_info",
+                side_effect=AzureDevOpsNotFoundError(404, "gone"),
+            ),
+            pytest.raises(AzureDevOpsNotFoundError),
         ):
-            mock_iter.return_value = iter([_repo_info("other")])
-            mock_get.return_value = _api_call()
-            with pytest.raises(KeyError):
-                proj.repos.get_repository("notexist")
+            proj.repos.get_repository("notexist")
 
     def test_get_repository_by_id_found(self) -> None:
         proj = _make_project()
-        with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_get,
-        ):
-            info = _repo_info("myrepo")
-            mock_iter.return_value = iter([info])
-            mock_get.return_value = _api_call()
+        info = _repo_info("myrepo")
+        with patch(
+            "pyado.oop.repos.project_repos.raw.get_repository_info"
+        ) as mock_info:
+            mock_info.return_value = info
             repo = proj.repos.get_repository_by_id(info.id)
         assert repo.name == "myrepo"
+        assert str(mock_info.call_args.args[0].url).endswith(
+            f"/git/repositories/{info.id}"
+        )
 
-    def test_get_repository_by_id_not_found(self) -> None:
+    def test_get_repository_by_id_not_found_raises(self) -> None:
         proj = _make_project()
-        missing_id = uuid4()
         with (
             patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_get,
+                "pyado.oop.repos.project_repos.raw.get_repository_info",
+                side_effect=AzureDevOpsNotFoundError(404, "gone"),
+            ),
+            pytest.raises(AzureDevOpsNotFoundError),
         ):
-            mock_iter.return_value = iter([_repo_info("other")])
-            mock_get.return_value = _api_call()
-            with pytest.raises(KeyError):
-                proj.repos.get_repository_by_id(missing_id)
+            proj.repos.get_repository_by_id(uuid4())
 
     def test_iter_active_prs_yields_pull_requests(self) -> None:
         proj = _make_project()
@@ -274,38 +269,84 @@ class TestProjectRepos:
             list(proj.repos.iter_active_prs(expand="labels"))
         assert mock_iter.call_args.kwargs["expand"] == "labels"
 
-    def test_get_pull_request_finds_pr_across_repos(self) -> None:
+    def test_get_pull_request_by_id_without_repo(self) -> None:
         proj = _make_project()
-        item = _pr_list_item(99)
-        item.repository = MagicMock()
-        item.repository.id = REPO_ID
         with (
-            patch("pyado.oop.repos.project_repos.raw.iter_pull_requests") as mock_iter,
             patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_repo_call,
+                "pyado.oop.repos.project_repos.raw.get_pull_request_by_id"
+            ) as mock_get,
             patch(
                 "pyado.oop.repos.project_repos.raw.get_repository_info"
             ) as mock_repo_info,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_pull_request_api_call"
-            ) as mock_pr_call,
         ):
-            mock_iter.return_value = iter([item])
-            mock_repo_call.return_value = _api_call()
+            mock_get.return_value = _pr_created(99)
             mock_repo_info.return_value = _repo_info()
-            mock_pr_call.return_value = _api_call()
             pr = proj.repos.get_pull_request(99)
         assert pr.id == 99
-        criteria = mock_iter.call_args.kwargs["search_criteria"]
-        assert criteria.pull_request_id == 99
+        assert mock_get.call_args.args[1] == 99
+
+    def test_get_pull_request_with_repo_id_uses_repo_endpoint(self) -> None:
+        proj = _make_project()
+        with (
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_pull_request_details"
+            ) as mock_get,
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_repository_info"
+            ) as mock_repo_info,
+        ):
+            mock_get.return_value = _pr_created(7)
+            mock_repo_info.return_value = _repo_info()
+            pr = proj.repos.get_pull_request(7, REPO_ID)
+        assert pr.id == 7
 
     def test_get_pull_request_raises_key_error_when_not_found(self) -> None:
         proj = _make_project()
-        with patch("pyado.oop.repos.project_repos.raw.iter_pull_requests") as mock_iter:
-            mock_iter.return_value = iter([])
-            with pytest.raises(KeyError):
-                proj.repos.get_pull_request(42)
+        with (
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_pull_request_by_id",
+                side_effect=AzureDevOpsNotFoundError(404, "gone"),
+            ),
+            pytest.raises(KeyError),
+        ):
+            proj.repos.get_pull_request(42)
+
+    def test_get_pull_request_rejects_other_project(self) -> None:
+        proj = _make_project()
+        other = _pr_created(5)
+        other.repository.project = PullRequestProjectRef(id="x", name="Other")
+        with (
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_pull_request_by_id",
+                return_value=other,
+            ),
+            pytest.raises(KeyError),
+        ):
+            proj.repos.get_pull_request(5)
+
+    def test_get_pull_request_rejects_mismatching_id(self) -> None:
+        proj = _make_project()
+        with (
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_pull_request_by_id",
+                return_value=_pr_created(6),
+            ),
+            pytest.raises(KeyError),
+        ):
+            proj.repos.get_pull_request(5)
+
+    def test_get_pull_request_rejects_unknown_project(self) -> None:
+        proj = _make_project()
+        info = _pr_created(5)
+        info.repository.project = None
+        with (
+            patch(
+                "pyado.oop.repos.project_repos.raw.get_pull_request_by_id",
+                return_value=info,
+            ),
+            pytest.raises(KeyError),
+        ):
+            proj.repos.get_pull_request(5)
 
     def test_iter_pull_requests_yields_pull_requests(self) -> None:
         proj = _make_project()
@@ -889,6 +930,46 @@ class TestProjectPipelines:
             mock_get.return_value = _build_details(build_id=42)
             build = proj.pipelines.get_build(42)
         assert build.id == 42
+
+    def test_get_build_lazy_makes_no_request_until_info_is_used(self) -> None:
+        proj = _make_project()
+        with (
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.get_build_api_call"
+            ) as mock_call,
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.get_build_details"
+            ) as mock_get,
+            patch("pyado.oop.pipelines.build.raw.get_build_details") as mock_lazy,
+        ):
+            mock_call.return_value = _api_call()
+            mock_lazy.return_value = _build_details(build_id=42)
+            build = proj.pipelines.get_build(42, lazy=True)
+            mock_get.assert_not_called()
+            mock_lazy.assert_not_called()
+            assert build.id == 42
+            assert build.id == 42
+        mock_lazy.assert_called_once()
+
+    def test_list_timeline_records_is_one_call(self) -> None:
+        proj = _make_project()
+        with (
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.get_build_api_call"
+            ) as mock_call,
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.iter_timeline_records"
+            ) as mock_iter,
+            patch(
+                "pyado.oop.pipelines.project_pipelines.raw.get_build_details"
+            ) as mock_get,
+        ):
+            mock_call.return_value = _api_call()
+            mock_iter.return_value = iter([])
+            result = proj.pipelines.list_timeline_records(42)
+        assert result == []
+        mock_iter.assert_called_once_with(mock_call.return_value, None)
+        mock_get.assert_not_called()
 
     def test_start_build_returns_build(self) -> None:
         proj = _make_project()
@@ -1705,16 +1786,10 @@ class TestProjectReposBranches:
             {"name": "refs/heads/main", "objectId": str(uuid4())}
         )
         with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_repo_call,
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info") as mock_info,
             patch("pyado.oop.repos.repository.raw.iter_refs") as mock_refs,
         ):
-            mock_iter.return_value = iter([_repo_info("myrepo")])
-            mock_repo_call.return_value = _api_call()
+            mock_info.return_value = _repo_info("myrepo")
             mock_refs.return_value = iter([ref])
             result = list(proj.repos.iter_branches("myrepo"))
         assert len(result) == 1
@@ -1735,16 +1810,10 @@ class TestProjectReposTags:
             {"name": "refs/tags/v1.0", "objectId": str(uuid4())}
         )
         with (
-            patch(
-                "pyado.oop.repos.project_repos.raw.iter_repository_details"
-            ) as mock_iter,
-            patch(
-                "pyado.oop.repos.project_repos.raw.get_repository_api_call"
-            ) as mock_repo_call,
+            patch("pyado.oop.repos.project_repos.raw.get_repository_info") as mock_info,
             patch("pyado.oop.repos.repository.raw.iter_tags") as mock_refs,
         ):
-            mock_iter.return_value = iter([_repo_info("myrepo")])
-            mock_repo_call.return_value = _api_call()
+            mock_info.return_value = _repo_info("myrepo")
             mock_refs.return_value = iter([ref])
             result = list(proj.repos.iter_git_tags("myrepo"))
         assert len(result) == 1
@@ -1969,3 +2038,15 @@ class TestProjectBoardsSavedQueryAndMail:
         ):
             boards.send_mail("S", "note", [uuid4()])
         mock_send.assert_not_called()
+
+
+class TestProjectReposListing:
+    def test_iter_repositories_wraps_and_caches(self) -> None:
+        proj = _make_project()
+        with patch(
+            "pyado.oop.repos.project_repos.raw.iter_repository_details",
+            side_effect=lambda _call: iter([_repo_info("a"), _repo_info("a")]),
+        ):
+            repos = list(proj.repos.iter_repositories())
+        assert [r.name for r in repos] == ["a", "a"]
+        assert repos[0] is repos[1]

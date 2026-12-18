@@ -17,6 +17,8 @@ from pyado.raw._core import (
     ApiCall,
     AzureDevOpsNotFoundError,
     _IdentityRef,
+    iter_pages,
+    iter_skip_pages,
 )
 from pyado.raw.boards.work_item import WorkItemRef
 from pyado.raw.core.project import ProjectInfo
@@ -332,6 +334,7 @@ class GitCommitSearchCriteria(AdoBaseModel):
         compare_version_type: Version type for ``compare_version`` (e.g.
             ``"branch"``).
         top: Maximum number of commits to return.
+        skip: Number of commits to skip (for manual paging together with ``top``).
     """
 
     item_path: str | None = None
@@ -348,6 +351,7 @@ class GitCommitSearchCriteria(AdoBaseModel):
         default=None, serialization_alias="compareVersion.versionType"
     )
     top: int | None = Field(default=None, serialization_alias="$top")
+    skip: int | None = Field(default=None, serialization_alias="$skip")
 
 
 class _GitCommitSearchResults(AdoBaseModel):
@@ -679,6 +683,9 @@ def get_repository_commits(
             get_repository_api_call).
         search_criteria: Optional search criteria model; only non-None
             fields are forwarded as ``searchCriteria.*`` query parameters.
+            Without ``top`` every matching commit is returned (all pages are
+            read); with ``top`` (and optionally ``skip``) exactly one page
+            is requested.
 
     Returns:
         List of GitCommitRef objects matching the search criteria.
@@ -691,10 +698,23 @@ def get_repository_commits(
     parameters: dict[str, int | str] = {
         f"searchCriteria.{key}": value for key, value in criteria_dict.items()
     }
-    response = repository_api_call.get(
-        "commits", parameters=parameters, version="7.1-preview.1"
-    )
-    return _GitCommitSearchResults.model_validate(response).value
+    if "$top" in criteria_dict or "$skip" in criteria_dict:
+        response = repository_api_call.get(
+            "commits", parameters=parameters, version="7.1-preview.1"
+        )
+        return _GitCommitSearchResults.model_validate(response).value
+    return [
+        commit
+        for page in iter_skip_pages(
+            repository_api_call,
+            "commits",
+            parameters=parameters,
+            version="7.1-preview.1",
+            top_name="searchCriteria.$top",
+            skip_name="searchCriteria.$skip",
+        )
+        for commit in _GitCommitSearchResults.model_validate(page).value
+    ]
 
 
 def post_repository_refs(
@@ -743,12 +763,13 @@ def iter_refs(
         if ref_filter
         else {}
     )
-    response = repository_api_call.get(
+    for page in iter_pages(
+        repository_api_call,
         "refs",
         parameters=parameters,
         version="7.1-preview.1",
-    )
-    yield from _GitRefResults.model_validate(response).value
+    ):
+        yield from _GitRefResults.model_validate(page).value
 
 
 def iter_tags(repository_api_call: ApiCall) -> Iterator[GitRef]:

@@ -282,6 +282,15 @@ class Pipeline:
         return self._name
 
     @property
+    def security_token(self) -> str:
+        """Security token of this pipeline (``{project}/{pipeline id}``).
+
+        Use it with the ``Build`` security namespace
+        (``org.get_security_namespace("Build")``).
+        """
+        return raw.make_build_token(self._project.id, self._id)
+
+    @property
     def info(self) -> PipelineInfo:
         """Full pipeline data (lazy-fetched on first access if not supplied)."""
         if self._info is None:

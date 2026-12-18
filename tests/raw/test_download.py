@@ -7,7 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from pyado.raw import get_ado_url_bytes
+from pyado.raw import get_ado_url_bytes, get_ado_url_content
 from tests.conftest import _make_mock_response
 
 
@@ -61,3 +61,32 @@ def test_accepts_known_ado_hosts(url: str) -> None:
     response.content = b"x"
     with patch.object(requests.Session, "request", return_value=response):
         assert get_ado_url_bytes(requests.Session(), url) == b"x"
+
+
+@pytest.mark.parametrize(
+    ("header", "expected"),
+    [
+        ("image/png", "image/png"),
+        ("Text/HTML; charset=utf-8", "text/html"),
+        (None, None),
+    ],
+)
+def test_content_reports_normalised_media_type(
+    header: str | None, expected: str | None
+) -> None:
+    """The ``Content-Type`` is lower-cased and stripped of parameters."""
+    response = _make_mock_response()
+    response.content = b"data"
+    response.headers = {} if header is None else {"Content-Type": header}
+    with patch.object(requests.Session, "request", return_value=response):
+        result = get_ado_url_content(requests.Session(), "https://dev.azure.com/o/x")
+    assert result.content == b"data"
+    assert result.content_type == expected
+
+
+def test_content_rejects_foreign_hosts() -> None:
+    """The typed variant applies the same host allow-list."""
+    session = MagicMock(spec=requests.Session)
+    with pytest.raises(ValueError, match="Refusing"):
+        get_ado_url_content(session, "https://evil.example.com/x")
+    session.request.assert_not_called()

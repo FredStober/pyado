@@ -2,13 +2,19 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+from typing import ClassVar
 from unittest.mock import patch
 
 import requests
 
 from pyado.raw import (
     ApiCall,
+    NotificationChannel,
+    NotificationFilter,
+    NotificationScope,
     NotificationSubscription,
+    NotificationSubscriptionCreate,
+    NotificationSubscriptionUpdate,
     iter_notification_subscriptions,
     list_notification_subscriptions,
 )
@@ -30,7 +36,10 @@ class TestListNotificationSubscriptions:
                 {
                     "id": "sub-1",
                     "description": "Build completed",
-                    "filter": {"eventType": "ms.vss-build.build-completed-event"},
+                    "filter": {
+                        "type": "Expression",
+                        "eventType": "ms.vss-build.build-completed-event",
+                    },
                     "subscriber": {"id": "user-1", "displayName": "Alice"},
                     "channel": {"type": "EmailHtml"},
                     "scope": {"type": "project", "id": "proj-1"},
@@ -67,10 +76,14 @@ class TestListNotificationSubscriptions:
         assert results[0].url is None
         assert results[0].flags is None
         assert results[0].permissions is None
-        assert results[0].admin_settings == {}
-        assert results[0].diagnostics == {}
-        assert results[0].extended_properties == {}
-        assert results[0].user_settings == {}
+        assert results[0].admin_settings is None
+        assert results[0].diagnostics is None
+        assert results[0].extended_properties is None
+        assert results[0].user_settings is None
+        assert results[0].filter is None
+        assert results[0].channel is None
+        assert results[0].scope is None
+        assert results[0].subscriber is None
 
     @staticmethod
     def test_extra_fields_parsed(api_call: ApiCall) -> None:
@@ -93,8 +106,10 @@ class TestListNotificationSubscriptions:
             results = list_notification_subscriptions(api_call)
         assert results[0].flags == "groupSubscription, canOptOut"
         assert results[0].permissions == "view"
-        assert results[0].admin_settings == {"blockUserOptOut": False}
-        assert results[0].user_settings == {"optedOut": False}
+        assert results[0].admin_settings is not None
+        assert results[0].admin_settings.block_user_opt_out is False
+        assert results[0].user_settings is not None
+        assert results[0].user_settings.opted_out is False
 
 
 class TestIterNotificationSubscriptions:
@@ -131,9 +146,27 @@ class TestPostNotificationSubscription:
     def test_creates_subscription(api_call: ApiCall) -> None:
         payload = {"id": "sub-post-1", "description": "Post test", "status": "enabled"}
         mock_resp = _make_mock_response(payload)
-        body = {"description": "Post test", "filter": {}, "channel": {}}
-        with patch.object(requests.Session, "request", return_value=mock_resp):
+        body = NotificationSubscriptionCreate(
+            description="Post test",
+            filter=NotificationFilter(
+                type="Expression", event_type="ms.vss-build.build-completed-event"
+            ),
+            channel=NotificationChannel(type="EmailHtml"),
+            scope=NotificationScope(type="project", id="proj-1"),
+        )
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
             result = post_notification_subscription(api_call, body)
+        assert mock_req.call_args.kwargs["json"] == {
+            "description": "Post test",
+            "filter": {
+                "type": "Expression",
+                "eventType": "ms.vss-build.build-completed-event",
+            },
+            "channel": {"type": "EmailHtml"},
+            "scope": {"type": "project", "id": "proj-1"},
+        }
         assert isinstance(result, NotificationSubscription)
         assert result.id == "sub-post-1"
         assert result.status == "enabled"
@@ -144,10 +177,15 @@ class TestPatchNotificationSubscription:
     def test_updates_subscription(api_call: ApiCall) -> None:
         payload = {"id": "sub-patch-1", "description": "Updated", "status": "disabled"}
         mock_resp = _make_mock_response(payload)
-        with patch.object(requests.Session, "request", return_value=mock_resp):
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
             result = patch_notification_subscription(
-                api_call, "sub-patch-1", {"status": "disabled"}
+                api_call,
+                "sub-patch-1",
+                NotificationSubscriptionUpdate(status="disabled"),
             )
+        assert mock_req.call_args.kwargs["json"] == {"status": "disabled"}
         assert isinstance(result, NotificationSubscription)
         assert result.id == "sub-patch-1"
         assert result.status == "disabled"
@@ -159,3 +197,89 @@ class TestDeleteNotificationSubscription:
         mock_resp = _make_mock_response(None)
         with patch.object(requests.Session, "request", return_value=mock_resp):
             delete_notification_subscription(api_call, "sub-del-1")
+
+
+class TestLiveShapes:
+    """Shapes captured from a live organisation (anonymised)."""
+
+    _ACTOR: ClassVar[dict[str, object]] = {
+        "id": "1",
+        "description": "PR comment",
+        "filter": {
+            "type": "Actor",
+            "inclusions": ["author", "commenters"],
+            "exclusions": ["initiator"],
+            "criteria": {
+                "clauses": [
+                    {
+                        "logicalOperator": "",
+                        "fieldName": "Deleted comment",
+                        "operator": "=",
+                        "value": "Not Deleted",
+                        "index": 1,
+                    }
+                ],
+                "groups": [{"start": 2, "end": 3}],
+                "maxGroupLevel": 0,
+            },
+            "eventType": "ms.vss-code.git-pullrequest-comment-event",
+        },
+        "subscriber": {
+            "displayName": "Team",
+            "id": "u1",
+            "uniqueName": "t",
+            "isContainer": True,
+        },
+        "channel": {"type": "User", "useCustomAddress": False},
+        "scope": {"type": "none", "id": "0" * 8, "name": None},
+        "lastModifiedBy": {"displayName": "A", "id": "u2"},
+        "modifiedDate": "2023-01-13T22:42:37.66Z",
+        "userSettings": {"optedOut": False},
+    }
+
+    def test_actor_filter_with_criteria_parses(self, api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response(self._ACTOR)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            result = get_notification_subscription(api_call, "1")
+        assert result.filter is not None
+        assert result.filter.inclusions == ["author", "commenters"]
+        assert result.filter.criteria is not None
+        assert result.filter.criteria.clauses[0].field_name == "Deleted comment"
+        assert result.filter.criteria.groups[0].level is None
+        assert result.subscriber is not None
+        assert result.subscriber.is_container is True
+        assert result.channel is not None
+        assert result.channel.use_custom_address is False
+        assert result.modified_date is not None
+
+    def test_artifact_filter_parses(self, api_call: ApiCall) -> None:
+        payload = {
+            "id": "2",
+            "filter": {
+                "type": "Artifact",
+                "artifactUri": "vstfs:///Wiki/WikiPageId/p%2fw%2f1",
+                "artifactId": "p/w/1",
+                "artifactType": "WikiPageId",
+                "eventType": "",
+            },
+        }
+        mock_resp = _make_mock_response(payload)
+        with patch.object(requests.Session, "request", return_value=mock_resp):
+            result = get_notification_subscription(api_call, "2")
+        assert result.filter is not None
+        assert result.filter.artifact_type == "WikiPageId"
+
+
+class TestPartialUpdate:
+    @staticmethod
+    def test_explicit_none_clears_and_unassigned_is_omitted(api_call: ApiCall) -> None:
+        mock_resp = _make_mock_response({"id": "1"})
+        update = NotificationSubscriptionUpdate(description=None, status="enabled")
+        with patch.object(
+            requests.Session, "request", return_value=mock_resp
+        ) as mock_req:
+            patch_notification_subscription(api_call, "1", update)
+        assert mock_req.call_args.kwargs["json"] == {
+            "description": None,
+            "status": "enabled",
+        }

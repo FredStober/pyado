@@ -53,7 +53,8 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from enum import IntEnum, StrEnum
 from time import sleep
-from typing import Any, Final
+from types import TracebackType
+from typing import Any, Final, Self
 from uuid import UUID, uuid5
 
 from pydantic import ConfigDict, Field, model_validator
@@ -335,6 +336,7 @@ class TimelineSession:
         build_id: int,
         admin_token: str,
         system_token: str | None = None,
+        admin_bearer: bool = False,
     ) -> "TimelineSession":
         """Create a session from an admin token and an optional System token.
 
@@ -342,7 +344,11 @@ class TimelineSession:
             org_name: Organisation name.
             project_id: Project **UUID**; the write endpoints reject the name.
             build_id: Numeric build id.
-            admin_token: A PAT, used for every record, feed and log write.
+            admin_token: A PAT (default) or, with *admin_bearer*, an OAuth
+                bearer token; used for every record, feed and log write.
+            admin_bearer: Send *admin_token* as ``Authorization: Bearer``
+                instead of as a PAT (Basic).  Set it when the same pipeline
+                token serves as both admin and System token.
             system_token: The build's ``System.AccessToken``; needed only for
                 :meth:`complete`.  Its expiry is read from the token.
 
@@ -350,7 +356,12 @@ class TimelineSession:
             A new session.
         """
         url = f"{_ADO_BASE}/{check_org_name(org_name)}/{project_id}/_apis"
-        admin = ApiCall(session=raw.get_session(pat=admin_token), url=url)
+        admin_session = (
+            raw.get_session(bearer_token=admin_token)
+            if admin_bearer
+            else raw.get_session(pat=admin_token)
+        )
+        admin = ApiCall(session=admin_session, url=url)
         system = (
             ApiCall(session=raw.get_session(bearer_token=system_token), url=url)
             if system_token
@@ -387,14 +398,52 @@ class TimelineSession:
             build_call, previous_attempt_timeline_id(record, attempt)
         )
 
-    def _records(self) -> list[BuildRecordInfo]:
+    def iter_records(self) -> Iterator[BuildRecordInfo]:
+        """Iterate over the whole timeline of the build (one request).
+
+        Yields:
+            Every record of the build's timeline.
+        """
+        build_call = raw.get_build_api_call(self._admin, self._build_id)
+        yield from raw.iter_timeline_records(build_call)
+
+    def list_records(self) -> list[BuildRecordInfo]:
         """Read the whole timeline (one request).
 
         Returns:
             Every record of the build's timeline.
         """
-        build_call = raw.get_build_api_call(self._admin, self._build_id)
-        return list(raw.iter_timeline_records(build_call))
+        return list(self.iter_records())
+
+    def _records(self) -> list[BuildRecordInfo]:
+        return self.list_records()
+
+    def close(self) -> None:
+        """Close the HTTP sessions of both credentials.
+
+        Safe to call more than once.  Sessions that were injected through the
+        constructor are closed as well.
+        """
+        self._admin.session.close()
+        if self._system is not None:
+            self._system.session.close()
+
+    def __enter__(self) -> Self:
+        """Enter the context manager.
+
+        Returns:
+            This session.
+        """
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """Close the sessions on leaving the ``with`` block."""
+        self.close()
 
     def plan_id(self) -> UUID:
         """Return the plan (= timeline) id of the build.

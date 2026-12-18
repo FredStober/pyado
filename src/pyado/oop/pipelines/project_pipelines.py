@@ -21,6 +21,7 @@ from pyado.raw import (
     BuildDetails,
     BuildExpand,
     BuildId,
+    BuildRecordInfo,
     BuildSearchCriteria,
     BuildStatus,
     EnvironmentId,
@@ -46,6 +47,7 @@ from pyado.raw import (
     ServiceEndpointId,
     TaskGroupCreateRequest,
     TaskGroupId,
+    TimelineId,
     VariableGroupId,
     VariableInfo,
 )
@@ -258,19 +260,49 @@ class ProjectPipelines:
             build_api_call = raw.get_build_api_call(self._project.api_call, info.id)
             yield Build(self._project, build_api_call, info, service)
 
-    def get_build(self, build_id: BuildId) -> Build:
+    def get_build(self, build_id: BuildId, *, lazy: bool = False) -> Build:
         """Return a build by numeric ID.
 
         Args:
             build_id: Numeric build ID.
+            lazy: If true, make no request now: the build details load on first
+                access of :attr:`Build.info` (or ``status``, ``result`` ...) and
+                existence is not checked.  Use it when only sub-resources
+                (timeline, logs ...) are needed.
 
         Returns:
             Build wrapping the requested build.
         """
         service = self._project._service  # ruff: ignore[private-member-access]
         build_api_call = raw.get_build_api_call(self._project.api_call, build_id)
-        info = raw.get_build_details(build_api_call)
+        info = None if lazy else raw.get_build_details(build_api_call)
         return Build(self._project, build_api_call, info, service)
+
+    def iter_timeline_records(
+        self, build_id: BuildId, timeline_id: TimelineId | None = None
+    ) -> Iterator[BuildRecordInfo]:
+        """Iterate over the timeline records of a build in one request.
+
+        Args:
+            build_id: Numeric build ID.
+            timeline_id: A sub-timeline id, or ``None`` for the root timeline.
+
+        Yields:
+            BuildRecordInfo for each timeline entry.
+        """
+        build_api_call = raw.get_build_api_call(self._project.api_call, build_id)
+        yield from raw.iter_timeline_records(build_api_call, timeline_id)
+
+    def list_timeline_records(
+        self, build_id: BuildId, timeline_id: TimelineId | None = None
+    ) -> list[BuildRecordInfo]:
+        """Return the timeline records of a build as a list (one request).
+
+        Args:
+            build_id: Numeric build ID.
+            timeline_id: A sub-timeline id, or ``None`` for the root timeline.
+        """
+        return list(self.iter_timeline_records(build_id, timeline_id))
 
     def start_build(
         self,
@@ -323,7 +355,7 @@ class ProjectPipelines:
         service = self._project._service  # ruff: ignore[private-member-access]
         build_api_call = raw.get_build_api_call(self._project.api_call, build_id)
         info = raw.get_build_details(build_api_call, expand=expand)
-        return Build(self._project, build_api_call, info, service)
+        return Build(self._project, build_api_call, info, service, expand)
 
     def get_latest_build(
         self,

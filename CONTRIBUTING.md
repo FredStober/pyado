@@ -77,6 +77,18 @@ $ uv run python
 $ uv run pytest
 ```
 
+`uv run pytest` runs the unit tests only; the live tests in `tests/integration/`
+are skipped.  To run them (they talk to a real organisation, some of them
+create and delete throwaway `pyado-it-*` objects) put the credentials into
+`test.json` in the repository root and pass the flag explicitly:
+
+```console
+$ uv run pytest tests/integration --integration --no-cov
+```
+
+`uv run python scripts/check_docs.py` checks that the names used in the
+documentation examples exist; `prek` runs it for you.
+
 The test suite enforces **100% branch coverage**. Every new code path must be
 covered by a test. The coverage report is printed automatically; failed coverage
 fails the build.

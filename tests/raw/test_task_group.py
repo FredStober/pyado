@@ -3,10 +3,12 @@
 # SPDX-License-Identifier: MIT
 
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
+import pytest
 import requests
 
+from pyado.exceptions import AzureDevOpsNotFoundError
 from pyado.raw import (
     ApiCall,
     TaskGroupCreateRequest,
@@ -206,3 +208,14 @@ class TestDeleteTaskGroup:
             delete_task_group(api_call, task_group_id)
         called_url: str = mock_req.call_args.kwargs["url"]
         assert _TASK_GROUP_ID in called_url
+
+
+class TestUnknownTaskGroup:
+    @staticmethod
+    def test_empty_list_is_not_found(api_call: ApiCall) -> None:
+        mock_response = _make_mock_response({"count": 0, "value": []})
+        with (
+            patch.object(requests.Session, "request", return_value=mock_response),
+            pytest.raises(AzureDevOpsNotFoundError, match="not found"),
+        ):
+            get_task_group(api_call, uuid4())
