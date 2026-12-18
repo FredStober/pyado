@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
@@ -24,7 +26,7 @@ def test_wiki_page_crud(project_api_call: raw.ApiCall) -> None:
     wikis = raw.list_wikis(project_api_call)
     if not wikis:
         console.print("No wikis found — skipping CRUD test")
-        return
+        pytest.skip(reason="no wikis")
     wiki_id = wikis[0].id
 
     # Create

@@ -3,9 +3,22 @@
 # SPDX-License-Identifier: MIT
 
 import random
+from functools import partial
 
 from pyado import raw
-from tests.integration.raw._support import _take, console
+from tests.integration.raw._support import _read_or_skip, _take, console
+
+
+def _take_iterations(
+    project_api_call: raw.ApiCall, timeframe: raw.SprintIterationTimeframe | None
+) -> list[raw.SprintIterationInfo]:
+    return _take(raw.iter_sprint_iterations(project_api_call, timeframe), 5)
+
+
+def _take_approvals(
+    project_api_call: raw.ApiCall, state: raw.PipelineApprovalStatus | None
+) -> list[raw.PipelineApproval]:
+    return _take(raw.iter_approvals(project_api_call, state), 5)
 
 
 def test_sprint_iterations_read(
@@ -22,7 +35,8 @@ def test_sprint_iterations_read(
     rng.shuffle(timeframe_options)
 
     for tf in timeframe_options[:3]:
-        _take(raw.iter_sprint_iterations(project_api_call, tf), 5)
+        found = _read_or_skip(partial(_take_iterations, project_api_call, tf))
+        assert len(found) <= 5
 
 
 def test_approvals_read(
@@ -42,5 +56,8 @@ def test_approvals_read(
     rng.shuffle(state_variants)
 
     for state in state_variants[:3]:
-        _take(raw.iter_approvals(project_api_call, state), 5)
-    raw.list_approvals(project_api_call)
+        approvals = _read_or_skip(
+            partial(_take_approvals, project_api_call, state),
+        )
+        assert len(approvals) <= 5
+    assert isinstance(_read_or_skip(lambda: raw.list_approvals(project_api_call)), list)

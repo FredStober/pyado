@@ -2,22 +2,23 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-from pyado.oop import Project, PullRequest, Repository
+import pytest
+
+from pyado.oop import PullRequest, Repository
 from pyado.raw import PullRequestStatus
 from tests.integration.raw._support import _take, console
 
 
-def test_pr_read(proj: Project, repo: Repository | None) -> None:
+def test_pr_read(repo: Repository | None) -> None:
     """Exercise PullRequest read properties, threads, commits, iterations, statuses."""
     if repo is None:
-        return
-    del proj
+        pytest.skip(reason="no repo")
     console.print("\n=== PullRequest (read, existing) ===")
     prs = _take(repo.iter_pull_requests(status=PullRequestStatus.COMPLETED), 1)
     if not prs:
         prs = _take(repo.iter_pull_requests(status=PullRequestStatus.ABANDONED), 1)
     if not prs:
-        return
+        pytest.skip(reason="no prs")
 
     pr: PullRequest = prs[0]
 

@@ -4,6 +4,8 @@
 
 import random
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import _take, console
 
@@ -54,7 +56,7 @@ def test_work_items_read(
     if wi_ids:
         console.print(f"  work item ids: {wi_ids}")
     if not wi_ids:
-        return
+        pytest.skip(reason="no wi_ids")
 
     fields_variants: list[list[str] | None] = [
         None,
@@ -104,7 +106,7 @@ def test_work_item_extras_read(
     )
     wi_ids = [ref.id for ref in (wi_refs or [])[:5]]
     if not wi_ids:
-        return
+        pytest.skip(reason="no wi_ids")
 
     wi_id = rng.choice(wi_ids)
     wi_api_call = raw.get_work_item_api_call(project_api_call, wi_id)

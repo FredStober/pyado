@@ -7,6 +7,8 @@ import time
 from collections.abc import Callable
 from uuid import UUID
 
+import pytest
+
 from pyado import raw
 from pyado.exceptions import AzureDevOpsError
 from pyado.raw import (
@@ -805,12 +807,12 @@ def test_pull_request_write(
     """Create PRs, exercise labels/threads/reviewers, merge and verify WI links."""
     repo, repo_api_call, commits = git_read
     if repo is None or repo_api_call is None:
-        return
+        pytest.skip(reason="no repository")
     project_id = raw.get_project(org_api_call, project_name).id
     console.print("\n=== GIT & PULL REQUEST (write) ===")
 
     if not commits:
-        return
+        pytest.skip(reason="no commits")
 
     default_branch = repo.default_branch or "refs/heads/main"
     # PRs are squash-merged, which is irreversible: merge into a scratch target
@@ -925,7 +927,6 @@ def _cherry_pick_and_revert(
 
 
 def test_git_merge_cherry_pick_revert(
-    project_api_call: raw.ApiCall,
     git_read: tuple[
         raw.RepositoryInfo | None, raw.ApiCall | None, list[raw.GitCommitRef]
     ],
@@ -933,10 +934,9 @@ def test_git_merge_cherry_pick_revert(
     run_ts: str,
 ) -> None:
     """Smoke-test post/get_git_merge, post/get_git_cherry_pick, post/get_git_revert."""
-    del project_api_call
     repo, repo_api_call, commits = git_read
     if repo is None or repo_api_call is None or len(commits) < 2:
-        return
+        pytest.skip(reason="no repository or fewer than two commits")
     console.print("\n=== GIT MERGE / CHERRY-PICK / REVERT (write) ===")
 
     merge_resp = raw.post_git_merge(
@@ -957,7 +957,7 @@ def test_git_merge_cherry_pick_revert(
         )
     )
     if not main_refs:
-        return
+        pytest.skip(reason="no main_refs")
     smoke_branch = f"refs/heads/pyado-it-gop-{rng.randint(100000, 999999)}"
     raw.post_repository_refs(
         repo_api_call,

@@ -10,7 +10,7 @@ from tests.integration.raw._support import _read_or_skip
 def test_oop_releases_read(proj: Project) -> None:
     """List release definitions and releases with filters."""
     definitions = _read_or_skip(lambda: proj.pipelines.list_release_definitions(top=5))
-    assert len(definitions) >= 0
+    assert isinstance(definitions, list)
     releases = _read_or_skip(
         lambda: proj.pipelines.list_releases(
             top=5,

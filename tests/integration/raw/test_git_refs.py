@@ -2,25 +2,22 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import random
+import pytest
 
 from pyado import raw
 from tests.integration.raw._support import console
 
 
 def test_git_extras_read(
-    project_api_call: raw.ApiCall,
     git_read: tuple[
         raw.RepositoryInfo | None, raw.ApiCall | None, list[raw.GitCommitRef]
     ],
-    rng: random.Random,
 ) -> None:
     """Fetch repository info, statistics, items, tags, and ACL."""
     repo, repo_api_call, commits = git_read
-    del project_api_call, rng
     console.print("\n=== GIT EXTRAS (read) ===")
     if repo is None or repo_api_call is None:
-        return
+        pytest.skip(reason="no repository")
 
     raw.get_repository_info(repo_api_call)
 
@@ -56,7 +53,3 @@ def test_git_extras_read(
     raw.make_git_acl_token(repo.project.id, repo.id)
     raw.get_git_acl(org_base_api_call, repo.project.id)
     raw.get_git_acl(org_base_api_call, repo.project.id, repo.id)
-
-    # Commit.iter_changes
-    if commits:
-        _ = None

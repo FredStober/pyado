@@ -16,6 +16,7 @@ from pyado import raw
 #       users; there is no throwaway user to exercise them on
 #   patch_pipeline_permission — needs a throwaway pipeline; exercised through
 #       Pipeline.authorize_resource in tests/integration/oop/test_pipeline_write.py
+#   patch_check_suite - needs a run that waits on a check; documented only
 #   patch_job_request / post_job_completed — need a job that the test's own agent
 #       is running; exercised in tests/integration/oop/test_dummy_agent.py
 _RAW_COVERAGE_SKIP: frozenset[str] = frozenset(
@@ -26,6 +27,7 @@ _RAW_COVERAGE_SKIP: frozenset[str] = frozenset(
         "patch_pipeline_permission",
         "post_user_entitlement",
         "patch_user_entitlement",
+        "patch_check_suite",
     ]
 )
 

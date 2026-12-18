@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado.oop import Project, Team
 from tests.integration.raw._support import _take, console
 
@@ -11,7 +13,7 @@ def test_teams_read(proj: Project) -> None:
     console.print("\n=== Teams (read) ===")
     teams = _take(proj.boards.iter_teams(), 3)
     if not teams:
-        return
+        pytest.skip(reason="no teams")
 
     team: Team = teams[0]
     proj.boards.get_team(team.name)

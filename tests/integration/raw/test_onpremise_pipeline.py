@@ -258,11 +258,11 @@ def test_onpremise_pipeline(
 
     onpremise = next((p for p in pipelines if p.name == _ONPREMISE_PIPELINE_NAME), None)
     if not onpremise:
-        return
+        pytest.skip(reason="no onpremise")
 
     triggered = raw.post_pipeline_run(project_api_call, onpremise.id)
     if not triggered:
-        return
+        pytest.skip(reason="no triggered")
 
     run_id = triggered.id
     build_api_call = raw.get_build_api_call(project_api_call, run_id)
@@ -274,7 +274,7 @@ def test_onpremise_pipeline(
 
         print_record = _poll_print_step_record(build_api_call)
         if not print_record:
-            return
+            pytest.skip(reason="no print_record")
 
         log_id: raw.BuildLogId = print_record.log.id  # type: ignore[union-attr]
         console.print(f"  log id: {log_id}")

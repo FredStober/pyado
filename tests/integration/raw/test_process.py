@@ -5,6 +5,8 @@
 import uuid
 from uuid import UUID
 
+import pytest
+
 from pyado import raw
 from pyado.exceptions import AzureDevOpsHttpError
 from tests.integration.raw._support import console
@@ -42,13 +44,13 @@ def test_get_process(org_api_call: raw.ApiCall) -> None:
     console.print("\n=== PROCESS get_process ===")
     processes = raw.list_processes(org_api_call)
     if not processes:
-        return
+        pytest.skip(reason="no processes")
     proc = raw.get_process(org_api_call, processes[0].type_id)
     assert proc.type_id == processes[0].type_id
     console.print(f"Fetched: {proc.name}")
 
 
-def _smoke_state_cycle(
+def _state_cycle(
     org_api_call: raw.ApiCall,
     proc_id: UUID,
     wit_ref: str,
@@ -76,7 +78,7 @@ def _smoke_state_cycle(
     console.print("  deleted state")
 
 
-def _smoke_field_cycle(
+def _field_cycle(
     org_api_call: raw.ApiCall,
     proc_id: UUID,
     wit_ref: str,
@@ -103,7 +105,7 @@ def _smoke_field_cycle(
     console.print("  removed field")
 
 
-def _smoke_rule_cycle(
+def _rule_cycle(
     org_api_call: raw.ApiCall,
     proc_id: UUID,
     wit_ref: str,
@@ -135,7 +137,7 @@ def _smoke_rule_cycle(
     console.print("  rule cycle done")
 
 
-def _smoke_behavior_cycle(
+def _behavior_cycle(
     org_api_call: raw.ApiCall,
     proc_id: UUID,
     suffix: str,
@@ -169,7 +171,7 @@ def _smoke_behavior_cycle(
     console.print("  behavior cycle done")
 
 
-def _smoke_wit_cycle(
+def _wit_cycle(
     org_api_call: raw.ApiCall,
     proc_id: UUID,
     suffix: str,
@@ -193,9 +195,9 @@ def _smoke_wit_cycle(
         wit_ref,
         raw.ProcessWorkItemTypeUpdateRequest(description="Updated smoke WIT"),
     )
-    _smoke_state_cycle(org_api_call, proc_id, wit_ref, suffix)
-    _smoke_field_cycle(org_api_call, proc_id, wit_ref)
-    _smoke_rule_cycle(org_api_call, proc_id, wit_ref, suffix)
+    _state_cycle(org_api_call, proc_id, wit_ref, suffix)
+    _field_cycle(org_api_call, proc_id, wit_ref)
+    _rule_cycle(org_api_call, proc_id, wit_ref, suffix)
     raw.delete_work_item_type(org_api_call, proc_id, wit_ref)
     console.print("  deleted WIT")
 
@@ -217,7 +219,7 @@ def test_process_write(org_api_call: raw.ApiCall) -> None:
     )
     if system_process is None:
         console.print("  skipping — no system process found")
-        return
+        pytest.skip(reason="no system_process")
 
     suffix = uuid.uuid4().hex[:6]
     smoke_name = f"_smoke_{suffix}"
@@ -239,8 +241,8 @@ def test_process_write(org_api_call: raw.ApiCall) -> None:
             raw.ProcessUpdateRequest(description="Updated smoke process"),
         )
         console.print("  updated process description")
-        _smoke_wit_cycle(org_api_call, proc_id, suffix)
-        _smoke_behavior_cycle(org_api_call, proc_id, suffix)
+        _wit_cycle(org_api_call, proc_id, suffix)
+        _behavior_cycle(org_api_call, proc_id, suffix)
     finally:
         raw.delete_process(org_api_call, proc_id)
         console.print(f"  deleted process: {smoke_name}")

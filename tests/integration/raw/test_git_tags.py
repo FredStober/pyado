@@ -4,12 +4,13 @@
 
 import random
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
 
 def test_git_tags_write(
-    project_api_call: raw.ApiCall,
     git_read: tuple[
         raw.RepositoryInfo | None, raw.ApiCall | None, list[raw.GitCommitRef]
     ],
@@ -17,10 +18,9 @@ def test_git_tags_write(
 ) -> None:
     """Create and delete lightweight and annotated tags."""
     repo, repo_api_call, commits = git_read
-    del project_api_call
     console.print("\n=== GIT EXTRAS (write) ===")
     if repo is None or repo_api_call is None or not commits:
-        return
+        pytest.skip(reason="no repository or commits")
 
     tag_name = f"pyado-it-tag-{rng.randint(10000, 99999)}"
     head_sha = commits[0].commit_id

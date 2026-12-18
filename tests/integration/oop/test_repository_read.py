@@ -2,7 +2,7 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import random
+import pytest
 
 from pyado.oop import (
     AddFile,
@@ -118,14 +118,15 @@ def _read_prs(repo: Repository, branch: str | None) -> None:
     repo.get_pr_for_branch(branch) if branch else None
 
 
-def test_repository_read(proj: Project, rng: random.Random) -> None:
+def test_repository_read(
+    proj: Project,
+) -> None:
     """Exercise Repository properties, commits, files, refs, and PR listing."""
-    del rng
     console.print("\n=== Repository (read) ===")
     project_repos: ProjectRepos = proj.repos
     repos = list(project_repos.iter_repositories())
     if not repos:
-        return
+        pytest.skip(reason="no repos")
 
     repo: Repository = repos[0]
     project_repos.get_repository(repo.name)
@@ -186,7 +187,7 @@ def test_repository_read(proj: Project, rng: random.Random) -> None:
 def test_branch_and_tag(proj: Project, repo: Repository | None) -> None:
     """Exercise Branch and Tag OOP classes."""
     if repo is None:
-        return
+        pytest.skip(reason="no repo")
     console.print("\n=== Branch and Tag (read) ===")
 
     branches = _take(proj.repos.iter_branches(repo.name), 3)

@@ -5,6 +5,7 @@
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 
 from pyado import raw
@@ -30,7 +31,7 @@ def test_test_plans_read(project_api_call: raw.ApiCall) -> None:
     console.print("\n=== TEST PLANS (read) ===")
     plans = _read_or_skip(lambda: raw.list_test_plans(project_api_call))
     if not plans:
-        return
+        pytest.skip(reason="no plans")
     plan = raw.get_test_plan(project_api_call, plans[0].id)
     assert plan.id == plans[0].id
     suites = raw.list_test_suites(project_api_call, plan.id)

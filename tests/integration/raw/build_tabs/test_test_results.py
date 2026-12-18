@@ -160,6 +160,6 @@ def test_deleted_run_is_gone(
         for r in raw.list_build_test_runs(project_api_call, build.id)
         if r.id == run.id
     ]
-    assert all(r.state == raw.TestRunState.OTHER for r in leftover)
+    assert all(r.state == raw.TestRunState.DELETED for r in leftover)
     with pytest.raises(raw.AzureDevOpsHttpError):
         raw.get_test_run(project_api_call, run.id)

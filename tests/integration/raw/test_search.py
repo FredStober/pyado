@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
@@ -22,7 +24,7 @@ def test_search_read(
 
     search_api_call = raw.get_search_api_call(session, org_name)
     if not search_api_call:
-        return
+        pytest.skip(reason="no search_api_call")
 
     list(
         raw.post_code_search(

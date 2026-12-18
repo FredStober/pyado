@@ -4,6 +4,8 @@
 
 import uuid
 
+import pytest
+
 from pyado import raw
 from pyado.exceptions import AzureDevOpsHttpError
 from tests.integration.raw._support import console
@@ -24,7 +26,7 @@ def test_task_group_get_by_id(project_api_call: raw.ApiCall) -> None:
     groups = raw.list_task_groups(project_api_call)
     if not groups:
         console.print("  skipping get_task_group — no task groups in project")
-        return
+        pytest.skip(reason="no groups")
     first = groups[0]
     console.print(f"\n=== TASK GROUP get {first.name} ===")
     fetched = raw.get_task_group(project_api_call, first.id)

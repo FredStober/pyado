@@ -4,6 +4,8 @@
 
 import contextlib
 
+import pytest
+
 from pyado.oop import Organization, SecurityNamespace
 from tests.integration.raw._support import _take, console
 
@@ -39,7 +41,7 @@ def test_security_namespaces_and_tokens(org: Organization) -> None:
     git = org.get_security_namespace("Git Repositories")
     project = _take(org.iter_projects(), 1)
     if not project:
-        return
+        pytest.skip(reason="no project")
     repos = _take(project[0].repos.iter_repositories(), 1)
     if repos:
         git.get_acl(repos[0].security_token)

@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado.oop import Project, WorkItem
 from tests.integration.raw._support import _take, console
 
@@ -20,7 +22,7 @@ def test_work_item_read(proj: Project) -> None:
     )
     wis = _take(proj.boards.iter_work_items(wiql), 1)
     if not wis:
-        return
+        pytest.skip(reason="no wis")
 
     wi: WorkItem = wis[0]
     proj.boards.get_work_item(wi.id)

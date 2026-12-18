@@ -4,6 +4,8 @@
 
 import uuid
 
+import pytest
+
 from pyado.oop import Build, Project, PullRequest, Repository, WorkItem
 from pyado.raw import WorkItemRelationType, WorkItemTypeName
 from tests.integration.raw._support import _take
@@ -56,7 +58,7 @@ def test_write_work_item(
         },
     )
     if wi is None:
-        return
+        pytest.skip(reason="no wi")
 
     wi.update({"System.Title": (wi.title or "") + " (updated)"})
     wi.move(iteration_path=wi.iteration_path)

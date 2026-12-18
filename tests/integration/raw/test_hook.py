@@ -4,6 +4,8 @@
 
 import uuid
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
@@ -21,7 +23,7 @@ def test_hook_subscription_get_by_id(org_api_call: raw.ApiCall) -> None:
     subs = raw.list_hook_subscriptions(org_api_call)
     if not subs:
         console.print("  skipping get_hook_subscription — no subscriptions found")
-        return
+        pytest.skip(reason="no subs")
     first = subs[0]
     console.print(f"\n=== SERVICE HOOKS get {first.id} ===")
     fetched = raw.get_hook_subscription(org_api_call, first.id)
@@ -45,7 +47,7 @@ def test_hook_subscription_write(
     current_project = next((p for p in projects if p.name == project_name), None)
     if current_project is None:
         console.print("  skipping hook subscription write — project info not available")
-        return
+        pytest.skip(reason="no current_project")
 
     console.print("\n=== SERVICE HOOKS (create/update/delete) ===")
     smoke_url = f"https://smoke-test-hook.invalid/{uuid.uuid4().hex[:8]}"

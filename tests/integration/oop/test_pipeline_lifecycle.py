@@ -6,6 +6,8 @@ import contextlib
 import time
 import uuid
 
+import pytest
+
 from pyado.oop import Project, Repository
 from pyado.raw import BuildStatus
 from tests.integration.raw._support import console
@@ -23,10 +25,10 @@ def test_pipeline_lifecycle(proj: Project, repo: Repository | None) -> None:
     """
     console.print("\n=== Pipeline lifecycle ===")
     if repo is None or repo.default_branch is None:
-        return
+        pytest.skip(reason="no repository with a default branch")
     head = next(iter(repo.iter_commits(top=1)), None)
     if head is None:
-        return
+        pytest.skip(reason="no head")
 
     suffix = uuid.uuid4().hex[:8]
     branch = f"pyado-it-lifecycle-{suffix}"

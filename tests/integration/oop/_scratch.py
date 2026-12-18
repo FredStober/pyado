@@ -1,4 +1,4 @@
-"""Throwaway pipeline for live write tests (never touches existing pipelines)."""
+"""Throwaway resources for live OOP write tests (never touch existing ones)."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
@@ -7,7 +7,8 @@ import time
 import uuid
 from collections.abc import Generator
 
-from pyado.oop import AgentQueue, Pipeline, Project, Repository
+from pyado.exceptions import AzureDevOpsError
+from pyado.oop import AgentQueue, Pipeline, Project, Repository, WorkItem
 from pyado.raw import BuildStatus
 from tests.integration.raw._support import console
 
@@ -91,3 +92,37 @@ def _cancel_and_wait(pipeline: Pipeline) -> bool:
             with contextlib.suppress(Exception):
                 build.cancel()
         time.sleep(3)
+
+
+@contextlib.contextmanager
+def scratch_branch(repo: Repository, head_sha: str, prefix: str) -> Generator[str]:
+    """Create a throwaway branch at *head_sha* and delete it on exit.
+
+    Yields:
+        The branch name.
+    """
+    branch = f"pyado-it-{prefix}-{uuid.uuid4().hex[:8]}"
+    repo.create_branch(branch, head_sha)
+    try:
+        yield branch
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            tip = next(iter(repo.iter_commits(branch=branch, top=1)), None)
+            repo.delete_branch(branch, tip.sha if tip else head_sha)
+
+
+@contextlib.contextmanager
+def scratch_work_item(proj: Project) -> Generator[WorkItem]:
+    """Create a throwaway work item and destroy it on exit.
+
+    Yields:
+        The new work item.
+    """
+    item = proj.boards.create_work_item(
+        "Task", {"System.Title": f"[pyado-it] scratch {uuid.uuid4().hex[:6]}"}
+    )
+    try:
+        yield item
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            item.delete(destroy=True)

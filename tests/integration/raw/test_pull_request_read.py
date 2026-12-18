@@ -4,6 +4,8 @@
 
 import random
 
+import pytest
+
 from pyado import raw
 from pyado.raw import PipelineApprovalStatus, PullRequestStatus
 from tests.integration.raw._support import _take, console
@@ -67,10 +69,8 @@ def test_prs_read(
 
 def test_pr_extras_read(
     project_api_call: raw.ApiCall,
-    rng: random.Random,
 ) -> None:
     """Fetch PR statuses, iteration changes, and thread details."""
-    del rng
     console.print("\n=== PR EXTRAS (read) ===")
     prs = raw.list_pull_requests(
         project_api_call,
@@ -79,7 +79,7 @@ def test_pr_extras_read(
         ),
     )
     if not prs:
-        return
+        pytest.skip(reason="no prs")
 
     pr = prs[0]
     pr_api_call = raw.get_pull_request_api_call(

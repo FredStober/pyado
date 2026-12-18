@@ -4,6 +4,8 @@
 
 import contextlib
 
+import pytest
+
 from pyado.oop import (
     Environment,
     Pipeline,
@@ -23,7 +25,7 @@ def test_pipeline_read(proj: Project) -> None:
     console.print("\n=== Pipeline (read) ===")
     pipelines = _take(proj.pipelines.iter_pipelines(), 3)
     if not pipelines:
-        return
+        pytest.skip(reason="no pipelines")
 
     pipelines_section: ProjectPipelines = proj.pipelines
     pipeline: Pipeline = pipelines[0]

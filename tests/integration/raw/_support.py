@@ -2,16 +2,22 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import contextlib
 import json
 import pathlib
-from collections.abc import Callable, Iterable
+import uuid
+from collections.abc import Callable, Generator, Iterable
 from typing import Any
 
 import pytest
 from rich.console import Console
 
 from pyado import raw
-from pyado.exceptions import AzureDevOpsAuthError, AzureDevOpsNotFoundError
+from pyado.exceptions import (
+    AzureDevOpsAuthError,
+    AzureDevOpsError,
+    AzureDevOpsNotFoundError,
+)
 
 console = Console()
 
@@ -125,3 +131,41 @@ def _test_profile(
                 raw.get_identities(vssps_api_call, descriptors)
 
     return profile, vssps_api_call
+
+
+@contextlib.contextmanager
+def scratch_group(
+    org_api_call: raw.ApiCall,
+    project_api_call: raw.ApiCall,
+    project: raw.ProjectInfo,
+) -> Generator[raw.VariableGroupInfo]:
+    """Create a throwaway variable group and delete it on exit.
+
+    Yields:
+        The new group.
+    """
+    name = f"pyado-it-{uuid.uuid4().hex[:6]}"
+    new_vg = raw.post_variable_group(
+        project_api_call,
+        raw.VariableGroupCreateRequest(
+            name=name,
+            variables={"_test": raw.VariableInfo(value="smoke")},
+            variable_group_project_references=[
+                raw.VariableGroupProjectReference.model_validate(
+                    {
+                        "projectReference": {
+                            "id": str(project.id),
+                            "name": project.name,
+                        },
+                        "name": name,
+                        "description": "",
+                    }
+                )
+            ],
+        ),
+    )
+    try:
+        yield new_vg
+    finally:
+        with contextlib.suppress(AzureDevOpsError):
+            raw.delete_variable_group(org_api_call, new_vg.id, [str(project.id)])

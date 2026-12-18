@@ -7,6 +7,8 @@ import datetime as dt
 import uuid
 from collections.abc import Generator
 
+import pytest
+
 from pyado import raw
 from pyado.exceptions import AzureDevOpsError
 from pyado.oop import (
@@ -29,41 +31,8 @@ from pyado.raw import (
     PullRequestVote,
     make_ref_update,
 )
+from tests.integration.oop._scratch import scratch_branch, scratch_work_item
 from tests.integration.raw._support import _take, console
-
-
-@contextlib.contextmanager
-def _scratch_branch(repo: Repository, head_sha: str, prefix: str) -> Generator[str]:
-    """Create a throwaway branch at *head_sha* and delete it on exit.
-
-    Yields:
-        The branch name.
-    """
-    branch = f"pyado-it-{prefix}-{uuid.uuid4().hex[:8]}"
-    repo.create_branch(branch, head_sha)
-    try:
-        yield branch
-    finally:
-        with contextlib.suppress(AzureDevOpsError):
-            tip = next(iter(repo.iter_commits(branch=branch, top=1)), None)
-            repo.delete_branch(branch, tip.sha if tip else head_sha)
-
-
-@contextlib.contextmanager
-def _scratch_work_item(proj: Project) -> Generator[WorkItem]:
-    """Create a throwaway work item and destroy it on exit.
-
-    Yields:
-        The new work item.
-    """
-    item = proj.boards.create_work_item(
-        "Task", {"System.Title": f"[pyado-it] scratch {uuid.uuid4().hex[:6]}"}
-    )
-    try:
-        yield item
-    finally:
-        with contextlib.suppress(AzureDevOpsError):
-            item.delete(destroy=True)
 
 
 def _exercise_pr_write(
@@ -155,7 +124,7 @@ def _open_pr(
 
 def _scenario_a_draft(repo: Repository, head_sha: str, target: str) -> None:
     """Scenario A: Draft PR lifecycle - create, publish, retitle, abandon."""
-    with _scratch_branch(repo, head_sha, "draft") as branch:
+    with scratch_branch(repo, head_sha, "draft") as branch:
         repo.commit(
             branch,
             "pyado-it: draft PR test",
@@ -174,7 +143,7 @@ def _scenario_a_draft(repo: Repository, head_sha: str, target: str) -> None:
 
 def _scenario_b_multi_iter(repo: Repository, head_sha: str, target: str) -> None:
     """Scenario B: Push a second commit after PR creation; verify two iterations."""
-    with _scratch_branch(repo, head_sha, "iter") as branch:
+    with scratch_branch(repo, head_sha, "iter") as branch:
         repo.commit(
             branch,
             "pyado-it: multi-iter iteration 1",
@@ -201,7 +170,7 @@ def _scenario_b_multi_iter(repo: Repository, head_sha: str, target: str) -> None
 
 def _scenario_c_anchored_thread(repo: Repository, head_sha: str, target: str) -> None:
     """Scenario C: Add a review thread anchored to a specific file path."""
-    with _scratch_branch(repo, head_sha, "anchor") as branch:
+    with scratch_branch(repo, head_sha, "anchor") as branch:
         anchor_file = f"/pyado_it_anchor_{uuid.uuid4().hex[:10]}.txt"
         repo.commit(
             branch,
@@ -235,19 +204,19 @@ def test_write_branch_and_pr(
     The linked work item is created (and destroyed) by the test itself.
     """
     if repo is None:
-        return
+        pytest.skip(reason="no repo")
     console.print("\n=== Repository + PullRequest (write) ===")
 
     if repo.default_branch is None:
-        return
+        pytest.skip(reason="repo has no default branch")
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
-        return
+        pytest.skip(reason="no head_commits")
     head_sha = head_commits[0].sha
 
     with (
-        _scratch_branch(repo, head_sha, "pr") as branch_name,
-        _scratch_work_item(proj) as work_item,
+        scratch_branch(repo, head_sha, "pr") as branch_name,
+        scratch_work_item(proj) as work_item,
     ):
         unique_file = f"/pyado_it_{uuid.uuid4().hex[:12]}.txt"
         repo.commit(
@@ -268,7 +237,7 @@ def test_write_branch_and_pr(
             description="Created by the pyado integration tests - safe to abandon.",
         )
         if pr is None:
-            return
+            pytest.skip(reason="no pr")
         try:
             thread = pr.add_thread("OOP test thread - safe to delete.")
             _exercise_pr_write(repo, pr, work_item, thread)
@@ -284,18 +253,18 @@ def test_write_repo_extras(repo: Repository | None) -> None:
     create/delete tag.
     """
     if repo is None:
-        return
+        pytest.skip(reason="no repo")
     console.print("\n=== Repository (write extras) ===")
 
     if repo.default_branch is None:
-        return
+        pytest.skip(reason="repo has no default branch")
 
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
-        return
+        pytest.skip(reason="no head_commits")
 
     head_sha = head_commits[0].sha
-    with _scratch_branch(repo, head_sha, "extras") as branch_name:
+    with scratch_branch(repo, head_sha, "extras") as branch_name:
         _exercise_repo_extras(repo, branch_name, head_sha)
 
 
@@ -372,27 +341,26 @@ def _exercise_repo_extras(repo: Repository, branch_name: str, head_sha: str) -> 
             repo.delete_git_tag(annotated_name, ref.object_id)
 
 
-def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:
+def test_write_pr_complete(repo: Repository | None) -> None:
     """Create a branch, push a file, open a PR, then squash-merge it.
 
     The squash-merge is irreversible, so it goes into a scratch target branch
     and never into the real default branch.
     """
     if repo is None:
-        return
-    del proj
+        pytest.skip(reason="no repo")
     console.print("\n=== PullRequest.complete() (write) ===")
 
     if repo.default_branch is None:
-        return
+        pytest.skip(reason="repo has no default branch")
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
-        return
+        pytest.skip(reason="no head_commits")
     head_sha = head_commits[0].sha
 
     with (
-        _scratch_branch(repo, head_sha, "merge-target") as target,
-        _scratch_branch(repo, head_sha, "merge") as branch_name,
+        scratch_branch(repo, head_sha, "merge-target") as target,
+        scratch_branch(repo, head_sha, "merge") as branch_name,
     ):
         push_result = repo.commit(
             branch_name,
@@ -407,7 +375,7 @@ def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:
             description="Created by the pyado integration tests (scratch merge).",
         )
         if pr is None:
-            return
+            pytest.skip(reason="no pr")
         pr_sha = (
             pr.info.last_merge_source_commit.commit_id
             if pr.info.last_merge_source_commit
@@ -426,7 +394,6 @@ def test_write_pr_complete(proj: Project, repo: Repository | None) -> None:
 
 
 def test_write_pr_extra_scenarios(
-    proj: Project,
     repo: Repository | None,
 ) -> None:
     """Exercise extra PR scenarios.
@@ -435,16 +402,15 @@ def test_write_pr_extra_scenarios(
     scenarios.
     """
     if repo is None:
-        return
-    del proj
+        pytest.skip(reason="no repo")
     console.print("\n=== PullRequest extra scenarios (write) ===")
 
     if repo.default_branch is None:
-        return
+        pytest.skip(reason="repo has no default branch")
 
     head_commits = list(repo.iter_commits(top=1))
     if not head_commits:
-        return
+        pytest.skip(reason="no head_commits")
 
     head_sha = head_commits[0].sha
     target = repo.default_branch.removeprefix("refs/heads/")

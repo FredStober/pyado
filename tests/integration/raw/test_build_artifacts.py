@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
@@ -14,7 +16,7 @@ def test_build_logs_read(
     _, builds = builds_read
     console.print("\n=== BUILD LOGS (read) ===")
     if not builds:
-        return
+        pytest.skip(reason="no builds")
 
     build = builds[0]
     build_api_call = raw.get_build_api_call(project_api_call, build.id)

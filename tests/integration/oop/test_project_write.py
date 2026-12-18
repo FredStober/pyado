@@ -5,6 +5,8 @@
 import contextlib
 import uuid
 
+import pytest
+
 from pyado.exceptions import AzureDevOpsError
 from pyado.oop import Project, VariableGroup
 from pyado.raw import (
@@ -64,7 +66,7 @@ def test_write_policy(proj: Project) -> None:
     console.print("\n=== Project Settings (write) ===")
     configs = proj.settings.list_policy_configurations()
     if not configs:
-        return
+        pytest.skip(reason="no configs")
 
     template = configs[0]
     request = PolicyConfigurationRequest(

@@ -4,6 +4,8 @@
 
 from uuid import UUID, uuid4
 
+import pytest
+
 from pyado import raw
 from tests.integration.raw._support import console
 
@@ -18,7 +20,7 @@ def test_teams_read(
     teams = list(raw.iter_teams(org_api_call, project_name))
     assert teams == raw.list_teams(org_api_call, project_name)
     if not teams:
-        return
+        pytest.skip(reason="no teams")
 
     team = teams[0]
     raw.get_team(org_api_call, project_name, team.name)

@@ -2,6 +2,8 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
+import pytest
+
 from pyado.oop import (
     Build,
     Project,
@@ -32,7 +34,7 @@ def test_build_read(proj: Project) -> None:
     console.print("\n=== Build (read) ===")
     builds = _take(proj.pipelines.iter_builds(), 1)
     if not builds:
-        return
+        pytest.skip(reason="no builds")
 
     build: Build = builds[0]
     _exercise_project_build_lookups(proj, build)
@@ -82,6 +84,6 @@ def test_build_read(proj: Project) -> None:
 def test_build_pipeline_run(build: Build | None) -> None:
     """Exercise Build.pipeline_run back-navigation."""
     if build is None:
-        return
+        pytest.skip(reason="no build")
     console.print("\n=== Build.pipeline_run ===")
     _ = build.pipeline_run

@@ -2,8 +2,9 @@
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
-import random
 import uuid
+
+import pytest
 
 from pyado import raw
 from tests.integration.raw._support import console
@@ -25,7 +26,7 @@ def test_service_endpoint_get_by_id(
     endpoints = raw.list_service_endpoints(project_api_call)
     if not endpoints:
         console.print("  skipping get_service_endpoint — no endpoints in project")
-        return
+        pytest.skip(reason="no endpoints")
     first = endpoints[0]
     console.print(f"\n=== SERVICE ENDPOINT get {first.name} ===")
     fetched = raw.get_service_endpoint(project_api_call, first.id)
@@ -38,14 +39,12 @@ def test_service_endpoint_write(
     project_api_call: raw.ApiCall,
     projects: list[raw.ProjectInfo],
     project_name: str,
-    rng: random.Random,
 ) -> None:
     """Create a minimal service endpoint, update its name, then delete it."""
-    del rng
     current_project = next((p for p in projects if p.name == project_name), None)
     if current_project is None:
         console.print("  skipping service endpoint write — project info not available")
-        return
+        pytest.skip(reason="no current_project")
 
     console.print("\n=== SERVICE ENDPOINT (create/update/delete) ===")
     smoke_name = f"pyado-it-{uuid.uuid4().hex[:6]}"
