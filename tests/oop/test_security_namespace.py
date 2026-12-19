@@ -11,7 +11,7 @@ import pytest
 from pyado.oop import Area, Environment, Iteration, Pipeline, SecurityNamespace
 from pyado.oop.boards._classification import _security_token
 from pyado.raw import (
-    AceEntry,
+    AccessControlEntry,
     ClassificationNode,
     ClassificationNodeUrlType,
     EnvironmentInfo,
@@ -54,7 +54,7 @@ class TestSecurityNamespace:
     def test_acl_methods_use_the_org_root_call(self) -> None:
         svc = _make_service()
         ns = SecurityNamespace(svc.org, _namespace_info())
-        ace = AceEntry(descriptor="d", allow=1, deny=0)
+        ace = AccessControlEntry(descriptor="d", allow=1, deny=0)
         acl = NamespaceAcl.model_validate({"token": "t", "inheritPermissions": False})
         with (
             patch("pyado.oop.core.security.raw.get_namespace_acl_info") as get,

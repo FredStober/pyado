@@ -1,4 +1,4 @@
-"""Tests for pyado.raw.pipelines.agent_protocol — raw layer."""
+"""Tests for pyado_agent.protocol."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
@@ -17,13 +17,13 @@ from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from pyado.raw import (
+from pyado.raw import ApiCall
+from pyado_agent.protocol import (
     AgentAccessToken,
     AgentJobRequestMessage,
     AgentMessage,
     AgentRegistration,
     AgentSessionInfo,
-    ApiCall,
     JobRequestResult,
     TaskAgentJobRequest,
     decrypt_message_body,

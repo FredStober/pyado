@@ -94,7 +94,7 @@ def test_namespace_acl_write_roundtrip(
     )
     try:
         acl_token = f"Library/{project.id}/VariableGroup/{group.id}"
-        ace = raw.AceEntry(
+        ace = raw.AccessControlEntry(
             descriptor=next(iter(storage_keys.values())), allow=1, deny=0
         )
         raw.post_namespace_acl(org_root, namespace_id, acl_token, [ace])

@@ -16,7 +16,7 @@ from pyado.raw._core import (
 )
 
 __all__ = [
-    "AceEntry",
+    "AccessControlEntry",
     "AceExtendedInfo",
     "NamespaceAcl",
     "SecurityNamespaceAction",
@@ -49,7 +49,7 @@ class AceExtendedInfo(AdoBaseModel):
     inherited_deny: int | None = None
 
 
-class AceEntry(AdoBaseModel):
+class AccessControlEntry(AdoBaseModel):
     """A single access control entry granting or denying permissions."""
 
     descriptor: str
@@ -69,7 +69,7 @@ class NamespaceAcl(AdoBaseModel):
 
     token: str
     inherit_permissions: bool = True
-    aces: list[AceEntry] = Field(default_factory=list)
+    aces: list[AccessControlEntry] = Field(default_factory=list)
 
 
 class _AclContainer(AdoBaseModel):
@@ -274,7 +274,7 @@ def get_namespace_acl_info(
         namespace_id: Security namespace GUID.
         token: ADO security token string.
         include_extended_info: Also fetch effective and inherited bits for
-            every entry (``AceEntry.extended_info``).
+            every entry (``AccessControlEntry.extended_info``).
 
     Returns:
         The ACL with its ``inherit_permissions`` flag, or None if nothing is
@@ -300,7 +300,7 @@ def get_namespace_acl_info(
         token=acl.get("token", token),
         inherit_permissions=acl.get("inheritPermissions", True),
         aces=[
-            AceEntry.model_validate(entry)
+            AccessControlEntry.model_validate(entry)
             for entry in (acl.get("acesDictionary") or {}).values()
         ],
     )
@@ -310,7 +310,7 @@ def get_namespace_acl(
     org_api: ApiCall,
     namespace_id: str,
     token: str,
-) -> list[AceEntry]:
+) -> list[AccessControlEntry]:
     """Return all ACEs for a security namespace token.
 
     Use :func:`get_namespace_acl_info` when the ``inheritPermissions`` flag
@@ -322,7 +322,7 @@ def get_namespace_acl(
         token: ADO security token string.
 
     Returns:
-        List of AceEntry; empty if the token has no ACL.
+        List of AccessControlEntry; empty if the token has no ACL.
     """
     acl = get_namespace_acl_info(org_api, namespace_id, token)
     return [] if acl is None else acl.aces
@@ -332,7 +332,7 @@ def post_namespace_acl(
     org_api: ApiCall,
     namespace_id: str,
     token: str,
-    aces: list[AceEntry],
+    aces: list[AccessControlEntry],
     *,
     inherit_permissions: bool = True,
 ) -> None:

@@ -534,7 +534,7 @@ class PullRequestReviewerVoteRequest(AdoBaseModel):
 class PullRequestReviewerRequest(AdoBaseModel):
     """Request body for adding or updating a reviewer on a pull request."""
 
-    vote: PullRequestVote = PullRequestVote.NO_VOTE
+    vote: PullRequestVote | None = None
     is_required: bool = False
     is_reapprove: bool = False
 
@@ -1172,13 +1172,14 @@ def put_pull_request_reviewer(
         pr_api_call: PR-level ADO API call (from get_pull_request_api_call).
         reviewer_id: Identity (object) ID of the reviewer.
         request: Reviewer request specifying vote, required flag, and reapprove
-            flag.
+            flag.  A ``vote`` of ``None`` is omitted from the body so an
+            existing vote is left unchanged.
     """
     pr_api_call.put(
         "reviewers",
         reviewer_id,
         version="7.1-preview.1",
-        json=request.model_dump(mode="json", by_alias=True),
+        json=request.model_dump(mode="json", by_alias=True, exclude_none=True),
     )
 
 

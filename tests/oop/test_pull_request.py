@@ -245,7 +245,7 @@ class TestAddPrReviewer:
         assert mock_req.call_args.args[0] == "PUT"
         sent_json = mock_req.call_args.kwargs.get("json") or {}
         assert sent_json["isRequired"] is False
-        assert sent_json["vote"] == PullRequestVote.NO_VOTE
+        assert "vote" not in sent_json
 
     @staticmethod
     def test_adds_required_reviewer(api_call: ApiCall) -> None:

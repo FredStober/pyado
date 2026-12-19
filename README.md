@@ -313,6 +313,13 @@ managed identity or federated workload authentication:
 $ pip install pyado[azure-identity]
 ```
 
+The `pyado_agent` package (a self-hosted agent implementation) needs
+`cryptography`; install it with the `agent` extra:
+
+```console
+$ pip install pyado[agent]
+```
+
 ---
 
 ## Is pyado right for you?

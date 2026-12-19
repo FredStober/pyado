@@ -323,7 +323,6 @@ class TestReviewerWrites:
         assert mock_req.call_args.args[0] == "PUT"
         assert _url(mock_req).endswith("/pullRequests/7/reviewers/rev-1")
         assert mock_req.call_args.kwargs["json"] == {
-            "vote": 0,
             "isRequired": True,
             "isReapprove": False,
         }

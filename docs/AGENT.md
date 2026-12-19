@@ -81,13 +81,13 @@ host themselves (`ApiCall.with_host`).
 The project name in a URL is accepted by most routes, but the `distributedtask`
 routes (plans, timelines, logs) need the project **UUID**.
 
-Generated from pyado 0.18.0 by `scripts/gen_agent_md.py`: 68 OOP names, 888 raw names, 377 names at the top level.
+Generated from pyado 0.19.0 by `scripts/gen_agent_md.py`: 65 OOP names, 860 raw names, 367 names at the top level.
 
 ---
 
 ## OOP classes
 
-49 classes.  Every class is importable from `pyado.oop` and from `pyado`.  Navigation back up the hierarchy is free (`build.project`, `pr.repo`, `wi.org`).
+46 classes.  Every class is importable from `pyado.oop` and from `pyado`.  Navigation back up the hierarchy is free (`build.project`, `pr.repo`, `wi.org`).
 
 ### AddFile
 
@@ -109,23 +109,6 @@ An agent within an agent pool.
 | `.status` | `str \| None` | Current agent status string (e.g. `"online"`, `"offline"`). |
 | `.pool` | `AgentPool` | AgentPool this agent belongs to - zero-cost. |
 
-### AgentJob
-
-A job received by an `AgentSession`.
-
-| Property | Type | Description |
-|---|---|---|
-| `.request_id` | `int` | Server id of the job request. |
-
-| Method | Description |
-|---|---|
-| `.renew() -> TaskAgentJobRequest` | Extend the job lock by ten minutes; call this periodically. |
-| `.finish(result: JobRequestResult) -> TaskAgentJobRequest` | Report the final result and release the job. |
-
-### AgentMessageEnvelope
-
-A decrypted pool message.
-
 ### AgentPool
 
 An Azure DevOps agent pool.
@@ -141,8 +124,6 @@ An Azure DevOps agent pool.
 
 | Method | Description |
 |---|---|
-| `.register_agent(name: str, key: RSAPrivateKey, *, version: str = '4.268.0', os_description: str = 'pyado agent', labels: list[str] \| None = None, system_capabilities: dict[str, str] \| None = None, user_capabilities: dict[str, str] \| None = None) -> AgentRegistration` | Register a new self-hosted agent in this pool. |
-| `.delete_agent(agent_id: int) -> None` | Remove an agent from this pool. |
 | `.refresh() -> None` | Discard cached pool info. |
 | `.iter_agents() -> Iterator[Agent]` | Iterate over all agents registered in this pool. |
 | `.list_agents() -> list[Agent]` | Return all agents in this pool as a list. |
@@ -159,24 +140,6 @@ A project-scoped agent queue.
 | `.pool_id` | `int \| None` | ID of the agent pool backing this queue, or None if not available. |
 | `.project` | `Project` | Project this queue belongs to - zero-cost. |
 | `.org` | `Organization` | Organisation this queue belongs to - zero-cost. |
-
-### AgentSession
-
-An authenticated, open message session of one registered agent.
-
-| Property | Type | Description |
-|---|---|---|
-| `.session_id` | `UUID` | Server id of the open session. |
-
-| Method | Description |
-|---|---|
-| `.open(pool: AgentPool, registration: AgentRegistration, key: RSAPrivateKey) -> AgentSession` | Authenticate as the agent and open a message session. |
-| `.poll() -> AgentMessageEnvelope \| None` | Wait for one message and acknowledge it. |
-| `.iter_messages() -> Iterator[AgentMessageEnvelope]` | Poll forever, yielding every non-empty message. |
-| `.iter_jobs() -> Iterator[AgentJob]` | Poll forever, yielding job requests and skipping other messages. |
-| `.renew_job(message: AgentJobRequestMessage) -> TaskAgentJobRequest` | Extend the lock of a job by ten minutes. |
-| `.finish_job(message: AgentJobRequestMessage, result: JobRequestResult) -> TaskAgentJobRequest` | Report the final result of a job. |
-| `.close() -> None` | Close the server-side session (safe to call twice). |
 
 ### Area
 
@@ -1068,7 +1031,7 @@ A security namespace (`Git Repositories`, `Build`, `CSS` ...).
 | Method | Description |
 |---|---|
 | `.get_acl(token: str, *, include_extended_info: bool = False) -> NamespaceAcl \| None` | Return the ACL stored at *token*, including `inheritPermissions`. |
-| `.set_acl(token: str, aces: list[AceEntry], *, inherit_permissions: bool = True) -> None` | Replace all ACEs at *token* (see `pyado.raw.post_namespace_acl`). |
+| `.set_acl(token: str, aces: list[AccessControlEntry], *, inherit_permissions: bool = True) -> None` | Replace all ACEs at *token* (see `pyado.raw.post_namespace_acl`). |
 | `.delete_acl(token: str) -> None` | Delete the ACL stored at *token*. |
 
 ### ServiceEndpoint
@@ -1422,13 +1385,14 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Raw functions
 
-413 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
+397 functions in `pyado.raw`, grouped by the module that defines them (`raw/<area>/<module>.py`).  The first argument is an `ApiCall` (project, organisation, build, ... level, see *Scoped API call helpers*).  `iter_*` yields lazily, `list_*` returns a list, `make_*` builds a value without a request.  Request bodies are Pydantic models; responses are Pydantic models.
 
 ### `_core/_core`
 
 | Function | Description |
 |---|---|
 | `get_session(pat: str \| None = None, bearer_token: str \| None = None, azure_credentials: TokenCredential \| None = None, *, trust_env: bool = False) -> Session` | Return a new session configured via `_setup_session`. |
+| `is_ado_url(url: str) -> bool` | Return True for an `https` URL on an Azure DevOps host. |
 | `mount_retries(session: Session, policy: RetryPolicy) -> Session` | Make *session* retry throttled requests according to *policy*. |
 
 ### `boards/board`
@@ -1627,7 +1591,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `delete_namespace_acl(org_api: ApiCall, namespace_id: str, token: str) -> None` | Delete the entire ACL entry at a security namespace token. |
 | `get_identities_by_descriptor(org_api: ApiCall, storage_keys: list[str]) -> dict[str, str]` | Resolve storage-key descriptors to subject-descriptor format. |
 | `get_identities_by_subject_descriptor(org_api: ApiCall, subject_descriptors: list[str]) -> dict[str, str]` | Resolve subject descriptors to storage-key format. |
-| `get_namespace_acl(org_api: ApiCall, namespace_id: str, token: str) -> list[AceEntry]` | Return all ACEs for a security namespace token. |
+| `get_namespace_acl(org_api: ApiCall, namespace_id: str, token: str) -> list[AccessControlEntry]` | Return all ACEs for a security namespace token. |
 | `get_namespace_acl_info(org_api: ApiCall, namespace_id: str, token: str, *, include_extended_info: bool = False) -> NamespaceAcl \| None` | Return the ACL stored at a security token, including inheritance. |
 | `get_namespace_actions(org_api: ApiCall, namespace_id: str) -> dict[str, int]` | Return a name-to-bit mapping for an ADO security namespace. |
 | `get_namespace_names(org_api: ApiCall) -> dict[str, str]` | Return a case-insensitive name-to-GUID map for all security namespaces. |
@@ -1637,7 +1601,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `make_environment_token(project_id: str \| UUID, environment_id: str \| int \| None = None) -> str` | Build an "Environment" namespace security token. |
 | `make_git_repo_token(project_id: str \| UUID, repo_id: str \| UUID \| None = None) -> str` | Build a "Git Repositories" namespace security token. |
 | `parse_classification_node_token(token: str) -> list[str] \| None` | Split a classification-node token back into its node GUIDs. |
-| `post_namespace_acl(org_api: ApiCall, namespace_id: str, token: str, aces: list[AceEntry], *, inherit_permissions: bool = True) -> None` | Replace all ACEs at a security namespace token (exclusive, merge=false). |
+| `post_namespace_acl(org_api: ApiCall, namespace_id: str, token: str, aces: list[AccessControlEntry], *, inherit_permissions: bool = True) -> None` | Replace all ACEs at a security namespace token (exclusive, merge=false). |
 
 ### `overview/dashboard`
 
@@ -1674,28 +1638,6 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `list_agent_pools(org_api_call: ApiCall) -> list[AgentPoolInfo]` | Return all agent pools in the organisation as a list. |
 | `list_agent_queues(project_api_call: ApiCall) -> list[AgentQueueInfo]` | Return all agent queues in the project as a list. |
 | `list_agents(pool_api_call: ApiCall) -> list[AgentInfo]` | Return all agents in a pool as a list. |
-
-### `pipelines/agent_protocol`
-
-| Function | Description |
-|---|---|
-| `decrypt_message_body(aes_key: bytes, iv: str, body: str) -> str` | Decrypt an AES-CBC (PKCS7) message body. |
-| `decrypt_session_key(key: RSAPrivateKey, wrapped: str, *, use_sha256: bool = False) -> bytes` | Unwrap the AES session key with the agent's RSA private key. |
-| `delete_agent(pool_api_call: ApiCall, agent_id: int) -> None` | Remove an agent from its pool. |
-| `delete_agent_message(pool_api_call: ApiCall, session_id: UUID, message_id: int) -> None` | Acknowledge (consume) a message. |
-| `delete_agent_session(pool_api_call: ApiCall, session_id: UUID) -> None` | Close a message session. |
-| `generate_agent_keypair() -> RSAPrivateKey` | Generate the 2048-bit RSA key an agent registers with. |
-| `get_agent_message(pool_api_call: ApiCall, session_id: UUID, *, last_message_id: int \| None = None) -> AgentMessage \| None` | Long-poll the pool for the next message. |
-| `make_agent_public_key(key: RSAPrivateKey) -> AgentPublicKey` | Build the public-key block the server expects. |
-| `make_client_assertion(key: RSAPrivateKey, client_id: UUID, audience: str, *, now: datetime \| None = None) -> str` | Build the RS256 JWT an agent presents to get an access token. |
-| `parse_job_request(body: str) -> AgentJobRequestMessage` | Parse the decrypted body of a `PipelineAgentJobRequest` message. |
-| `patch_job_request(pool_api_call: ApiCall, *, request_id: int, lock_token: UUID, agent_id: int, locked_until: datetime \| None = None, finish_time: datetime \| None = None, result: JobRequestResult \| None = None) -> TaskAgentJobRequest` | Renew the lock of a job request, or finish it with a result. |
-| `post_agent(pool_api_call: ApiCall, *, name: str, version: str, os_description: str, public_key: AgentPublicKey, labels: list[str] \| None = None, system_capabilities: dict[str, str] \| None = None, user_capabilities: dict[str, str] \| None = None) -> AgentRegistration` | Register a new agent in a pool. |
-| `post_agent_access_token(authorization_url: str, client_id: UUID, key: RSAPrivateKey) -> AgentAccessToken` | Exchange a signed client assertion for an agent bearer token. |
-| `post_agent_session(pool_api_call: ApiCall, *, agent_id: int, agent_name: str, agent_version: str \| None = None, owner_name: str \| None = None, session_id: UUID \| None = None) -> AgentSessionInfo` | Open a message session for an agent (needs the agent's own token). |
-| `post_job_completed(plan_api_call: ApiCall, *, job_id: UUID, request_id: int, result: JobRequestResult) -> None` | Raise the `JobCompleted` plan event that ends a job. |
-| `private_key_from_pem(pem: str) -> RSAPrivateKey` | Load an RSA private key from PEM text. |
-| `private_key_to_pem(key: RSAPrivateKey) -> str` | Serialise a private key to unencrypted PKCS#8 PEM text. |
 
 ### `pipelines/attachment`
 
@@ -2006,9 +1948,11 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Models
 
-305 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
+296 public Pydantic models in `pyado.raw`.  Field names are `snake_case`; the wire name is the camelCase alias (set `by_alias=True` when dumping).  A field shown with `= None` or a default is optional; a field without one is required.
 
 ### `_core/_core`
+
+**`AdoBaseModel`** - Base model for Azure DevOps REST models.
 
 **`ApiCall`** - Class to call Azure DevOps APIs.
 
@@ -2418,7 +2362,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ### `core/security`
 
-**`AceEntry`** - A single access control entry granting or denying permissions.
+**`AccessControlEntry`** - A single access control entry granting or denying permissions.
 
 `descriptor: str`, `allow: int = 0`, `deny: int = 0`, `extended_info: AceExtendedInfo | None = None`
 
@@ -2428,7 +2372,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`NamespaceAcl`** - The ACL stored at one security token.
 
-`token: str`, `inherit_permissions: bool = True`, `aces: list[AceEntry] = <factory>`
+`token: str`, `inherit_permissions: bool = True`, `aces: list[AccessControlEntry] = <factory>`
 
 **`SecurityNamespaceAction`** - One permission bit of a security namespace.
 
@@ -2483,44 +2427,6 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 **`AgentQueueInfo`** - Minimal representation of a project-scoped agent queue.
 
 `id: int`, `name: str`, `pool: AgentPoolRef | None = None`
-
-### `pipelines/agent_protocol`
-
-**`AgentAccessToken`** - OAuth token response for an agent.
-
-`access_token: str`, `expires_in: int = 3600`, `token_type: str | None = None`
-
-**`AgentAuthorization`** - Authorization block of an agent (request and response share it).
-
-`public_key: AgentPublicKey`, `client_id: UUID | None = None`, `authorization_url: Optional[Annotated[HttpUrl, UrlConstraints(max_length=2048, allowed_schemes=['https'], host_required=None, default_host=None, default_port=None, default_path=None, preserve_empty_path=None)]] = None`
-
-**`AgentJobRequestMessage`** - Decrypted `PipelineAgentJobRequest` message (key fields only).
-
-`request_id: int`, `job_id: UUID`, `job_name: str | None = None`, `lock_token: UUID | None = None`, `locked_until: datetime | None = None`, `plan: dict[str, Any] | None = None`, `timeline: dict[str, Any] | None = None`, `steps: list[dict[str, Any]] = <factory>`, `variables: dict[str, Any] = <factory>`, `resources: dict[str, Any] | None = None`
-
-**`AgentMessage`** - A message taken from the pool queue; `body` is still encrypted.
-
-`message_id: int`, `message_type: str`, `iv: str | None = None`, `body: str | None = None`
-
-**`AgentPublicKey`** - RSA public key as sent to the server (big-endian, base64).
-
-`exponent: str`, `modulus: str`
-
-**`AgentRegistration`** - Agent as returned by registration, including its OAuth identity.
-
-`id: int`, `name: str`, `status: str | None = None`, `os_description: str | None = None`, `version: str | None = None`, `created_on: datetime | None = None`, `authorization: AgentAuthorization | None = None`
-
-**`AgentSessionInfo`** - An open message session.
-
-`session_id: UUID`, `encryption_key: SessionEncryptionKey | None = None`, `owner_name: str | None = None`
-
-**`SessionEncryptionKey`** - AES session key, RSA-wrapped to the agent's public key when encrypted.
-
-`encrypted: bool`, `value: str`
-
-**`TaskAgentJobRequest`** - Server-side record of a job request (lock, timing and result).
-
-`request_id: int`, `locked_until: datetime | None = None`, `finish_time: datetime | None = None`, `result: str | None = None`
 
 ### `pipelines/attachment`
 
@@ -2787,10 +2693,6 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 `is_secret: bool = False`, `value: str | None = None`
 
 ### `repos/git`
-
-**`AccessControlEntry`** - A single access control entry granting or denying permissions.
-
-`descriptor: str`, `allow: int`, `deny: int`
 
 **`AccessControlList`** - An access control list for a git security token.
 
@@ -3084,7 +2986,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 **`PullRequestReviewerRequest`** - Request body for adding or updating a reviewer on a pull request.
 
-`vote: PullRequestVote = 0`, `is_required: bool = False`, `is_reapprove: bool = False`
+`vote: PullRequestVote | None = None`, `is_required: bool = False`, `is_reapprove: bool = False`
 
 **`PullRequestReviewerVoteRequest`** - Request body for setting a reviewer's vote on a pull request.
 
@@ -3298,7 +3200,7 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 
 ## Enums
 
-80 enums.  The value after `=` is what ADO sends and expects.
+79 enums.  The value after `=` is what ADO sends and expects.
 
 | Enum | Members |
 |---|---|
@@ -3332,7 +3234,6 @@ These return a new `ApiCall` that points at one resource.  Build them once and r
 | `IdentityMembership` | `NONE` = `None`, `DIRECT` = `Direct`, `EXPANDED` = `Expanded`, `EXPANDED_UP` = `ExpandedUp`, `EXPANDED_DOWN` = `ExpandedDown` |
 | `JobEventName` | `TASK_COMPLETED` = `TaskCompleted` |
 | `JobEventResult` | `SUCCEEDED` = `succeeded`, `FAILED` = `failed`, `SKIPPED` = `skipped` |
-| `JobRequestResult` | `SUCCEEDED` = `succeeded`, `SUCCEEDED_WITH_ISSUES` = `succeededWithIssues`, `FAILED` = `failed`, `CANCELED` = `canceled`, `ABANDONED` = `abandoned` |
 | `PipelineApprovalExpand` | `NONE` = `none`, `STEPS` = `steps`, `PERMISSIONS` = `permissions` |
 | `PipelineApprovalStatus` | `APPROVED` = `approved`, `CANCELED` = `canceled`, `FAILED` = `failed`, `PENDING` = `pending`, `REJECTED` = `rejected`, `SKIPPED` = `skipped`, `TIMED_OUT` = `timedOut`, `UNDEFINED` = `undefined` |
 | `PipelineDefinitionQuality` | `DEFINITION` = `definition`, `DRAFT` = `draft` |

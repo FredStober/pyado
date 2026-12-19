@@ -15,6 +15,9 @@ extensions = [
     "sphinx_design",
 ]
 autodoc_typehints = "description"
+# `AgentPool` is documented under both `pyado.oop.pipelines` and its defining
+# module; pin the short name used in `pyado_agent` annotations to the latter.
+autodoc_type_aliases = {"AgentPool": "pyado.oop.pipelines.agent.AgentPool"}
 myst_heading_anchors = 4
 # ```mermaid fences become diagrams; colon fences (:::{note}) and definition
 # lists are enabled for the guides.

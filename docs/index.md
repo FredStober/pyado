@@ -115,6 +115,7 @@ caption: Reference
 reference/quick-reference
 reference/oop-api
 reference/raw-api
+reference/agent-api
 alternatives
 ```
 

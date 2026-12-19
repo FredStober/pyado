@@ -10,12 +10,13 @@ module always constructs the full absolute base URL.
 from collections.abc import Iterator
 from datetime import datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID
 
 import requests
 from pydantic import Field
 
-from pyado.exceptions import AzureDevOpsNotFoundError
+from pyado.exceptions import AzureDevOpsBadRequestError, AzureDevOpsNotFoundError
 from pyado.raw._core import (
     _ADO_URL_ADAPTER,
     AdoBaseModel,
@@ -408,7 +409,8 @@ class _UserEntitlementOperationResult(AdoBaseModel):
     """Internal: operation result returned by the add-entitlement endpoint."""
 
     is_success: bool
-    result: UserEntitlement
+    result: UserEntitlement | None = None
+    errors: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def get_graph_user(vssps_call: ApiCall, descriptor: str) -> GraphUser:
@@ -632,6 +634,19 @@ def list_user_entitlements(vssps_call: ApiCall) -> list[UserEntitlement]:
     return list(iter_user_entitlements(vssps_call))
 
 
+def _entitlement_result(response: object) -> UserEntitlement:
+    """Return the entitlement of an operation result or raise on failure.
+
+    Raises:
+        AzureDevOpsBadRequestError: If the operation reports ``isSuccess`` false.
+    """
+    outcome = _UserEntitlementOperationResult.model_validate(response)
+    if not outcome.is_success or outcome.result is None:
+        message = f"User entitlement operation failed: {outcome.errors}"
+        raise AzureDevOpsBadRequestError(400, message)
+    return outcome.result
+
+
 def post_user_entitlement(
     vssps_call: ApiCall,
     request: UserEntitlementCreateRequest,
@@ -651,7 +666,7 @@ def post_user_entitlement(
         json=request.model_dump(mode="json", by_alias=True, exclude_none=True),
         version=_ENTITLEMENT_VERSION,
     )
-    return _UserEntitlementOperationResult.model_validate(response).result
+    return _entitlement_result(response)
 
 
 def patch_user_entitlement(
@@ -685,4 +700,4 @@ def patch_user_entitlement(
         json=patch_doc,
         version=_ENTITLEMENT_VERSION,
     )
-    return _UserEntitlementOperationResult.model_validate(response).result
+    return _entitlement_result(response)

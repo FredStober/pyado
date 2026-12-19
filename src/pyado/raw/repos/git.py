@@ -22,6 +22,7 @@ from pyado.raw._core import (
 )
 from pyado.raw.boards.work_item import WorkItemRef
 from pyado.raw.core.project import ProjectInfo
+from pyado.raw.core.security import AccessControlEntry
 
 #: Security namespace GUID for git repositories.
 #: Used with ``GET /_apis/accesscontrollists/{GIT_SECURITY_NAMESPACE_ID}``.
@@ -30,7 +31,6 @@ GIT_SECURITY_NAMESPACE_ID = "2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87"
 __all__ = [
     "GIT_SECURITY_NAMESPACE_ID",
     "ZERO_SHA",
-    "AccessControlEntry",
     "AccessControlList",
     "AnnotatedTagInfo",
     "AnnotatedTagRequest",
@@ -863,14 +863,6 @@ def post_push(
 # ---------------------------------------------------------------------------
 # Git ACL / security functions
 # ---------------------------------------------------------------------------
-
-
-class AccessControlEntry(AdoBaseModel):
-    """A single access control entry granting or denying permissions."""
-
-    descriptor: str
-    allow: int
-    deny: int
 
 
 class AccessControlList(AdoBaseModel):

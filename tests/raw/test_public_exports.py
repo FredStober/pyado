@@ -11,19 +11,9 @@ import pyado
 import pyado.raw
 
 _NAMES = [
-    "AgentJobRequestMessage",
-    "AgentRegistration",
-    "AgentSessionInfo",
-    "JobRequestResult",
-    "generate_agent_keypair",
-    "post_agent",
-    "post_agent_session",
-    "get_agent_message",
-    "delete_agent_message",
-    "patch_job_request",
     "AzureDevOpsError",
     "AzureDevOpsNotFoundError",
-    "AceEntry",
+    "AccessControlEntry",
     "make_build_token",
     "make_classification_node_token",
     "make_environment_token",
@@ -65,8 +55,8 @@ def test_symbol_is_exported_from_raw(name: str) -> None:
 
 
 def test_ace_entry_exported_from_pyado() -> None:
-    """``AceEntry`` is re-exported from the top-level package."""
-    assert pyado.AceEntry is pyado.raw.AceEntry
+    """``AccessControlEntry`` is re-exported from the top-level package."""
+    assert pyado.AccessControlEntry is pyado.raw.AccessControlEntry
 
 
 def test_every_callable_raw_exports_is_in_its_modules_all() -> None:

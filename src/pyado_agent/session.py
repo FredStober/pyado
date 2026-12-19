@@ -1,4 +1,4 @@
-"""OOP wrapper for the self-hosted agent message loop."""
+"""Self-hosted agent message loop: sessions, messages and jobs."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
@@ -16,18 +16,20 @@ from pyado.exceptions import (
     AzureDevOpsConflictError,
     AzureDevOpsHttpError,
 )
-from pyado.raw import (
+from pyado.raw import ApiCall
+from pyado_agent import protocol
+from pyado_agent.protocol import (
     JOB_REQUEST_MESSAGE_TYPE,
     AgentJobRequestMessage,
     AgentRegistration,
+    AgentSessionId,
     AgentSessionInfo,
-    ApiCall,
     JobRequestResult,
     TaskAgentJobRequest,
 )
 
 if TYPE_CHECKING:
-    from pyado.oop.pipelines.agent import AgentPool
+    from pyado.oop import AgentPool
 
 __all__ = ["AgentJob", "AgentMessageEnvelope", "AgentSession"]
 
@@ -133,7 +135,7 @@ class AgentSession:
     Obtain one with :meth:`open`; use it as a context manager so the session
     is closed::
 
-        registration = pool.register_agent("my-agent", key)
+        registration = register_agent(pool, "my-agent", key)
         with AgentSession.open(pool, registration, key) as session:
             for job in session.iter_jobs():
                 ...  # run the steps, then
@@ -154,7 +156,7 @@ class AgentSession:
         Args:
             pool_call: Pool-level call (its session is replaced by the
                 agent's own bearer session).
-            registration: Result of :meth:`AgentPool.register_agent`.
+            registration: Result of :func:`pyado_agent.register_agent`.
             key: The private key the agent registered with.
             clock: Time source (epoch seconds), replaceable in tests.
             sleep: Delay function used between open retries, replaceable in
@@ -195,7 +197,7 @@ class AgentSession:
 
         Args:
             pool: The pool the agent is registered in.
-            registration: Result of :meth:`AgentPool.register_agent`.
+            registration: Result of :func:`pyado_agent.register_agent`.
             key: The private key the agent registered with.
 
         Returns:
@@ -240,7 +242,7 @@ class AgentSession:
     def _open(self) -> None:
         """Open the server-side session and unwrap its AES key."""
         call = self._authenticated_call()
-        self._info = raw.post_agent_session(
+        self._info = protocol.post_agent_session(
             call,
             agent_id=self._registration.id,
             agent_name=self._registration.name,
@@ -248,7 +250,7 @@ class AgentSession:
         )
         wrapped = self._info.encryption_key
         if wrapped is not None and wrapped.encrypted:
-            self._aes_key = raw.decrypt_session_key(self._key, wrapped.value)
+            self._aes_key = protocol.decrypt_session_key(self._key, wrapped.value)
 
     def _authenticated_call(self) -> ApiCall:
         """Return the pool call, refreshing the bearer token when due.
@@ -258,7 +260,7 @@ class AgentSession:
         """
         now = self._clock()
         if now >= self._token_expiry - _TOKEN_REFRESH_MARGIN_SECONDS:
-            token = raw.post_agent_access_token(
+            token = protocol.post_agent_access_token(
                 self._authorization_url, self._client_id, self._key
             )
             self._token_expiry = now + token.expires_in
@@ -268,7 +270,7 @@ class AgentSession:
         return self._call
 
     @property
-    def session_id(self) -> raw.AgentSessionId:
+    def session_id(self) -> AgentSessionId:
         """Server id of the open session.
 
         Raises:
@@ -287,15 +289,17 @@ class AgentSession:
             empty (call again).
         """
         call = self._authenticated_call()
-        message = raw.get_agent_message(
+        message = protocol.get_agent_message(
             call, self.session_id, last_message_id=self._last_message_id
         )
         if message is None:
             return None
         body = message.body or ""
         if self._aes_key is not None and message.iv and message.body:
-            body = raw.decrypt_message_body(self._aes_key, message.iv, message.body)
-        raw.delete_agent_message(call, self.session_id, message.message_id)
+            body = protocol.decrypt_message_body(
+                self._aes_key, message.iv, message.body
+            )
+        protocol.delete_agent_message(call, self.session_id, message.message_id)
         self._last_message_id = message.message_id
         return AgentMessageEnvelope(message.message_id, message.message_type, body)
 
@@ -318,7 +322,7 @@ class AgentSession:
         """
         for envelope in self.iter_messages():
             if envelope.message_type == JOB_REQUEST_MESSAGE_TYPE:
-                yield AgentJob(self, raw.parse_job_request(envelope.body))
+                yield AgentJob(self, protocol.parse_job_request(envelope.body))
 
     @staticmethod
     def _lock_token(message: AgentJobRequestMessage) -> UUID:
@@ -338,7 +342,7 @@ class AgentSession:
         Returns:
             The updated job request record.
         """
-        return raw.patch_job_request(
+        return protocol.patch_job_request(
             self._authenticated_call(),
             request_id=message.request_id,
             lock_token=self._lock_token(message),
@@ -358,7 +362,7 @@ class AgentSession:
         Returns:
             The updated job request record.
         """
-        return raw.patch_job_request(
+        return protocol.patch_job_request(
             self._authenticated_call(),
             request_id=message.request_id,
             lock_token=self._lock_token(message),
@@ -371,7 +375,7 @@ class AgentSession:
         """Close the server-side session (safe to call twice)."""
         if self._info is None:
             return
-        raw.delete_agent_session(self._authenticated_call(), self._info.session_id)
+        protocol.delete_agent_session(self._authenticated_call(), self._info.session_id)
         self._info = None
 
     def __enter__(self) -> Self:

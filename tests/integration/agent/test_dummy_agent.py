@@ -18,7 +18,7 @@ Cleanup order (innermost first): cancel and delete the pipeline and its
 branch, close the session, unregister the agent.  A leftover is reported.
 
 The agent protocol is not publicly documented (see
-:mod:`pyado.raw.pipelines.agent_protocol`), so this is also the first live
+:mod:`pyado_agent.protocol`), so this is also the first live
 verification of it: expect to adjust the protocol code if a step fails.
 """
 # Copyright (c) 2023, Fred Stober
@@ -37,13 +37,11 @@ from uuid import UUID
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
+import pyado_agent
 from pyado import raw
 from pyado.oop import (
-    AgentJob,
-    AgentMessageEnvelope,
     AgentPool,
     AgentQueue,
-    AgentSession,
     Build,
     Project,
     Repository,
@@ -51,8 +49,13 @@ from pyado.oop import (
 from pyado.raw import (
     BuildResult,
     BuildStatus,
-    JobRequestResult,
     PipelineResourceType,
+)
+from pyado_agent import (
+    AgentJob,
+    AgentMessageEnvelope,
+    AgentSession,
+    JobRequestResult,
     generate_agent_keypair,
 )
 from tests.integration.oop._scratch import scratch_pipeline
@@ -99,7 +102,7 @@ def _find_pool_and_queue(proj: Project) -> tuple[AgentPool, AgentQueue]:
 @contextlib.contextmanager
 def _registered_agent(
     pool: AgentPool,
-) -> Generator[tuple[raw.AgentRegistration, rsa.RSAPrivateKey]]:
+) -> Generator[tuple[pyado_agent.AgentRegistration, rsa.RSAPrivateKey]]:
     """Register a uniquely named agent and unregister it on exit.
 
     Yields:
@@ -107,15 +110,15 @@ def _registered_agent(
     """
     key = generate_agent_keypair()
     name = f"pyado-it-agent-{uuid.uuid4().hex[:8]}"
-    registration = pool.register_agent(
-        name, key, version="4.268.0", os_description="pyado integration test"
+    registration = pyado_agent.register_agent(
+        pool, name, key, version="4.268.0", os_description="pyado integration test"
     )
     console.print(f"  registered agent {registration.name} (id {registration.id})")
     try:
         yield registration, key
     finally:
         try:
-            pool.delete_agent(registration.id)
+            pyado_agent.delete_agent(pool, registration.id)
         except Exception as ex:
             console.print(f"  LEFTOVER: agent {registration.id} not deleted: {ex}")
 
@@ -168,7 +171,7 @@ def _run_job(
         url=f"https://dev.azure.com/{org_name}/{project_id}/_apis",
     )
     plan_call = raw.get_plan_api_call(project_call, "build", plan_id)
-    raw.post_job_completed(
+    pyado_agent.post_job_completed(
         plan_call, job_id=message.job_id, request_id=message.request_id, result=result
     )
     job.finish(result)
@@ -189,9 +192,9 @@ def _handle_next_message(
     if envelope is None:
         return False
     console.print(f"  agent got message {envelope.message_type}")
-    if envelope.message_type != raw.JOB_REQUEST_MESSAGE_TYPE:
+    if envelope.message_type != pyado_agent.JOB_REQUEST_MESSAGE_TYPE:
         return False
-    job = AgentJob(session, raw.parse_job_request(envelope.body))
+    job = AgentJob(session, pyado_agent.parse_job_request(envelope.body))
     _run_job(job, outcome, org_name, project_id)
     return True
 
@@ -210,7 +213,7 @@ def _fail_own_open_requests(session: AgentSession, agent_id: int) -> None:
         reserved = item.get("reservedAgent") or {}
         if item.get("finishTime") or reserved.get("id") != agent_id:
             continue
-        raw.patch_job_request(
+        pyado_agent.patch_job_request(
             call,
             request_id=item["requestId"],
             lock_token=UUID(int=0),

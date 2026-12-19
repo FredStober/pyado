@@ -37,7 +37,7 @@ Which tool to use depends on where your code runs:
 | Show progress of an external workflow in an agentless step | `TimelineSession` (with `TimelineTarget`, `StatusIcon`, `RecordOrder`) |
 | Format console and log lines | `LogLines` (or the functions in `pyado.oop.pipelines.log_format`) |
 | Add summaries, test runs and coverage to a finished or running build | `Build` (`add_summaries`, `add_test_run`, `publish_code_coverage`, ...) |
-| Run a custom self-hosted agent | `AgentSession` and `AgentJob` (see [Environments and agents](environments-and-agents.md)) |
+| Run a custom self-hosted agent | `pyado_agent.AgentSession` and `AgentJob` (needs `pyado[agent]`; see [Environments and agents](environments-and-agents.md)) |
 
 Everything can be done with the raw functions, but the OOP layer wraps the
 plumbing (plan and timeline ids, credentials, log allocation, stable record

@@ -29,7 +29,7 @@ flowchart LR
     NS["Security namespace<br/>(e.g. Git Repositories)"] --> Bits["Permission bits<br/>(get_namespace_actions)"]
     NS --> Tok["Security token"]
     Tok --> ACL["ACL"]
-    ACL --> ACE["AceEntry<br/>descriptor, allow, deny"]
+    ACL --> ACE["AccessControlEntry<br/>descriptor, allow, deny"]
     ACE -.->|"storage key<br/>(resolve via identity lookups)"| Id["Identity / group"]
 ```
 
@@ -47,7 +47,7 @@ from pyado.raw.core.security import (
     delete_namespace_acl,
     get_identities_by_descriptor,
     get_identities_by_subject_descriptor,
-    AceEntry,
+    AccessControlEntry,
 )
 
 # List all namespace names → GUID mapping (lowercased name → GUID)
@@ -69,7 +69,7 @@ post_namespace_acl(
     namespace_id,
     token,
     [
-        AceEntry(descriptor="<storage-key>", allow=3, deny=0),
+        AccessControlEntry(descriptor="<storage-key>", allow=3, deny=0),
     ],
     inherit_permissions=True,
 )
@@ -223,7 +223,7 @@ These raw functions are exported from `pyado.raw`:
 | Area | Symbols |
 |---|---|
 | Errors | `AzureDevOpsError`, `AzureDevOpsNotFoundError` (and the other `AzureDevOps*Error` subclasses) |
-| Security ACLs (org-root `ApiCall`) | `AceEntry`, `get_namespace_names`, `get_namespace_actions`, `get_namespace_acl`, `post_namespace_acl`, `delete_namespace_acl`, `get_identities_by_descriptor`, `get_identities_by_subject_descriptor`, `make_git_repo_token`, `make_build_token`, `make_environment_token`, `make_classification_node_token`, `parse_classification_node_token` |
+| Security ACLs (org-root `ApiCall`) | `AccessControlEntry`, `get_namespace_names`, `get_namespace_actions`, `get_namespace_acl`, `post_namespace_acl`, `delete_namespace_acl`, `get_identities_by_descriptor`, `get_identities_by_subject_descriptor`, `make_git_repo_token`, `make_build_token`, `make_environment_token`, `make_classification_node_token`, `parse_classification_node_token` |
 | Graph memberships (VSSPS `ApiCall`) | `list_graph_memberships`, `iter_graph_memberships` |
 | Boards (team-scoped `ApiCall`) | `get_boards`, `get_board_columns`, `put_board_columns`, `get_board_rows`, `put_board_rows`, `get_card_settings`, `put_card_settings` |
 | Team settings (team-scoped `ApiCall`) | `get_team_settings`, `patch_team_settings`, `get_team_iterations`, `post_team_iteration`, `delete_team_iteration`, `get_team_field_settings`, `patch_team_field_values` |

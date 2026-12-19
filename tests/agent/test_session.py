@@ -1,4 +1,4 @@
-"""Tests for pyado.oop AgentSession, AgentJob and AgentPool registration."""
+"""Tests for pyado_agent AgentSession, AgentJob and agent registration."""
 # Copyright (c) 2023, Fred Stober
 # SPDX-License-Identifier: MIT
 
@@ -14,19 +14,20 @@ from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-from pyado import raw
+import pyado_agent
 from pyado.exceptions import (
     AzureDevOpsConflictError,
     AzureDevOpsHttpError,
 )
-from pyado.oop.pipelines import agent_session as agent_session_module
-from pyado.oop.pipelines.agent import AgentPool
-from pyado.oop.pipelines.agent_session import (
+from pyado.oop import AgentPool
+from pyado_agent import (
     AgentJob,
     AgentMessageEnvelope,
     AgentSession,
+    protocol,
 )
-from pyado.raw import (
+from pyado_agent import session as agent_session_module
+from pyado_agent.protocol import (
     AgentAccessToken,
     AgentMessage,
     AgentRegistration,
@@ -49,7 +50,7 @@ def key() -> rsa.RSAPrivateKey:
     Returns:
         A fresh RSA private key.
     """
-    return raw.generate_agent_keypair()
+    return pyado_agent.generate_agent_keypair()
 
 
 def _registration() -> AgentRegistration:
@@ -115,8 +116,8 @@ def _open(
     )
     token = AgentAccessToken(access_token=FAKE_TOKEN, expires_in=expires_in)
     with (
-        patch.object(raw, "post_agent_access_token", return_value=token) as tok,
-        patch.object(raw, "post_agent_session", return_value=info) as sess,
+        patch.object(protocol, "post_agent_access_token", return_value=token) as tok,
+        patch.object(protocol, "post_agent_session", return_value=info) as sess,
     ):
         session = AgentSession(
             pool_call=_api_call(),
@@ -132,20 +133,20 @@ class TestRegistration:
     def test_register_agent_delegates_to_raw(self, key: rsa.RSAPrivateKey) -> None:
         pool = _pool()
         with patch.object(
-            raw, "post_agent", return_value=_registration()
+            protocol, "post_agent", return_value=_registration()
         ) as post_agent:
-            result = pool.register_agent("a1", key, labels=["x"])
+            result = pyado_agent.register_agent(pool, "a1", key, labels=["x"])
         assert result.id == 7
         kwargs = post_agent.call_args.kwargs
         assert kwargs["name"] == "a1"
         assert kwargs["labels"] == ["x"]
-        assert kwargs["public_key"] == raw.make_agent_public_key(key)
+        assert kwargs["public_key"] == pyado_agent.make_agent_public_key(key)
         assert pool.pool_api_call is pool._pool_api_call
 
     def test_delete_agent(self) -> None:
         pool = _pool()
-        with patch.object(raw, "delete_agent") as delete:
-            pool.delete_agent(7)
+        with patch.object(protocol, "delete_agent") as delete:
+            pyado_agent.delete_agent(pool, 7)
         delete.assert_called_once_with(pool.pool_api_call, 7)
 
 
@@ -181,11 +182,11 @@ class TestConstruction:
         info = AgentSessionInfo.model_validate({"sessionId": str(uuid4())})
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
-            patch.object(raw, "post_agent_session", return_value=info),
+            patch.object(protocol, "post_agent_session", return_value=info),
         ):
             session = AgentSession.open(_pool(), _registration(), key)
         assert session.session_id == info.session_id
@@ -208,12 +209,12 @@ class TestOpenRetry:
         session = self._session(key, sleep)
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
             patch.object(
-                raw, "post_agent_session", side_effect=[not_ready, not_ready, info]
+                protocol, "post_agent_session", side_effect=[not_ready, not_ready, info]
             ) as post,
         ):
             session._open_with_retry()
@@ -229,11 +230,11 @@ class TestOpenRetry:
         session = self._session(key, sleep)
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
-            patch.object(raw, "post_agent_session", return_value=info),
+            patch.object(protocol, "post_agent_session", return_value=info),
         ):
             session._open_with_retry()
         sleep.assert_called_once_with(agent_session_module._QUEUE_SETTLE_SECONDS)
@@ -247,12 +248,12 @@ class TestOpenRetry:
         session = self._session(key, sleep)
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
             patch.object(
-                raw, "post_agent_session", side_effect=[conflict, conflict, info]
+                protocol, "post_agent_session", side_effect=[conflict, conflict, info]
             ) as post,
         ):
             session._open_with_retry()
@@ -268,11 +269,11 @@ class TestOpenRetry:
         session = self._session(key, MagicMock())
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
-            patch.object(raw, "post_agent_session", side_effect=conflict) as post,
+            patch.object(protocol, "post_agent_session", side_effect=conflict) as post,
             pytest.raises(AzureDevOpsConflictError),
         ):
             session._open_with_retry()
@@ -283,12 +284,12 @@ class TestOpenRetry:
         session = self._session(key, sleep)
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
             patch.object(
-                raw,
+                protocol,
                 "post_agent_session",
                 side_effect=AzureDevOpsHttpError(500, "something else"),
             ) as post,
@@ -303,11 +304,11 @@ class TestOpenRetry:
         not_ready = AzureDevOpsHttpError(500, "TF400808: No message queue found")
         with (
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN),
             ),
-            patch.object(raw, "post_agent_session", side_effect=not_ready) as post,
+            patch.object(protocol, "post_agent_session", side_effect=not_ready) as post,
             pytest.raises(AzureDevOpsHttpError),
         ):
             session._open_with_retry()
@@ -323,8 +324,8 @@ class TestPolling:
         iv, body = _encrypt(aes_key, '{"a": 1}')
         message = AgentMessage(message_id=5, message_type="T", iv=iv, body=body)
         with (
-            patch.object(raw, "get_agent_message", return_value=message) as get,
-            patch.object(raw, "delete_agent_message") as delete,
+            patch.object(protocol, "get_agent_message", return_value=message) as get,
+            patch.object(protocol, "delete_agent_message") as delete,
         ):
             envelope = session.poll()
             session.poll()
@@ -339,8 +340,8 @@ class TestPolling:
         session, _, _ = _open(key, encryption_key=None)
         message = AgentMessage(message_id=1, message_type="T", body="plain")
         with (
-            patch.object(raw, "get_agent_message", return_value=message),
-            patch.object(raw, "delete_agent_message"),
+            patch.object(protocol, "get_agent_message", return_value=message),
+            patch.object(protocol, "delete_agent_message"),
         ):
             envelope = session.poll()
         assert envelope is not None
@@ -352,8 +353,8 @@ class TestPolling:
         session, _, _ = _open(key, encryption_key={"encrypted": False, "value": "x"})
         message = AgentMessage(message_id=1, message_type="T")
         with (
-            patch.object(raw, "get_agent_message", return_value=message),
-            patch.object(raw, "delete_agent_message"),
+            patch.object(protocol, "get_agent_message", return_value=message),
+            patch.object(protocol, "delete_agent_message"),
         ):
             envelope = session.poll()
         assert envelope is not None
@@ -361,15 +362,15 @@ class TestPolling:
 
     def test_empty_poll(self, key: rsa.RSAPrivateKey) -> None:
         session, _, _ = _open(key, encryption_key=None)
-        with patch.object(raw, "get_agent_message", return_value=None):
+        with patch.object(protocol, "get_agent_message", return_value=None):
             assert session.poll() is None
 
     def test_iter_messages_skips_empty_polls(self, key: rsa.RSAPrivateKey) -> None:
         session, _, _ = _open(key, encryption_key=None)
         message = AgentMessage(message_id=1, message_type="T", body="b")
         with (
-            patch.object(raw, "get_agent_message", side_effect=[None, message]),
-            patch.object(raw, "delete_agent_message"),
+            patch.object(protocol, "get_agent_message", side_effect=[None, message]),
+            patch.object(protocol, "delete_agent_message"),
         ):
             first = next(session.iter_messages())
         assert first.message_id == 1
@@ -379,7 +380,7 @@ class TestPolling:
         job_body = json.dumps({"requestId": 9, "jobId": str(uuid4())})
         envelopes = [
             AgentMessageEnvelope(1, "JobCancellation", "{}"),
-            AgentMessageEnvelope(2, raw.JOB_REQUEST_MESSAGE_TYPE, job_body),
+            AgentMessageEnvelope(2, pyado_agent.JOB_REQUEST_MESSAGE_TYPE, job_body),
         ]
         with patch.object(session, "iter_messages", return_value=iter(envelopes)):
             jobs = list(session.iter_jobs())
@@ -392,9 +393,9 @@ class TestTokenRefresh:
         session, tok, _ = _open(key, encryption_key=None, clock=clock, expires_in=3600)
         assert tok.call_count == 1
         with (
-            patch.object(raw, "get_agent_message", return_value=None),
+            patch.object(protocol, "get_agent_message", return_value=None),
             patch.object(
-                raw,
+                protocol,
                 "post_agent_access_token",
                 return_value=AgentAccessToken(access_token=FAKE_TOKEN, expires_in=3600),
             ) as refresh,
@@ -413,13 +414,15 @@ class TestJobs:
         body = {"requestId": 9, "jobId": str(uuid4())}
         if lock is not None:
             body["lockToken"] = str(lock)
-        return AgentJob(session, raw.parse_job_request(json.dumps(body)))
+        return AgentJob(session, pyado_agent.parse_job_request(json.dumps(body)))
 
     def test_renew_extends_lock(self, key: rsa.RSAPrivateKey) -> None:
         lock = uuid4()
         job = self._job(key, lock=lock)
         record = TaskAgentJobRequest(request_id=9)
-        with patch.object(raw, "patch_job_request", return_value=record) as patch_job:
+        with patch.object(
+            protocol, "patch_job_request", return_value=record
+        ) as patch_job:
             assert job.renew() is record
         kwargs = patch_job.call_args.kwargs
         assert kwargs["lock_token"] == lock
@@ -430,7 +433,9 @@ class TestJobs:
     def test_finish_reports_result(self, key: rsa.RSAPrivateKey) -> None:
         job = self._job(key, lock=uuid4())
         record = TaskAgentJobRequest(request_id=9)
-        with patch.object(raw, "patch_job_request", return_value=record) as patch_job:
+        with patch.object(
+            protocol, "patch_job_request", return_value=record
+        ) as patch_job:
             assert job.finish(JobRequestResult.SUCCEEDED) is record
         kwargs = patch_job.call_args.kwargs
         assert kwargs["result"] is JobRequestResult.SUCCEEDED
@@ -441,7 +446,9 @@ class TestJobs:
     ) -> None:
         job = self._job(key, lock=None)
         with patch.object(
-            raw, "patch_job_request", return_value=TaskAgentJobRequest(request_id=9)
+            protocol,
+            "patch_job_request",
+            return_value=TaskAgentJobRequest(request_id=9),
         ) as patch_job:
             job.renew()
         assert patch_job.call_args.kwargs["lock_token"] == UUID(int=0)
@@ -450,7 +457,7 @@ class TestJobs:
 class TestClose:
     def test_context_manager_closes_once(self, key: rsa.RSAPrivateKey) -> None:
         session, _, _ = _open(key, encryption_key=None)
-        with patch.object(raw, "delete_agent_session") as delete:
+        with patch.object(protocol, "delete_agent_session") as delete:
             with session as entered:
                 assert entered is session
             session.close()

@@ -9,7 +9,7 @@ from uuid import UUID
 import pytest
 import requests
 
-from pyado.exceptions import AzureDevOpsNotFoundError
+from pyado.exceptions import AzureDevOpsBadRequestError, AzureDevOpsNotFoundError
 from pyado.raw import (
     AccessLevel,
     GraphGroup,
@@ -425,6 +425,20 @@ class TestListUserEntitlements:
 
 class TestAddUserEntitlement:
     """Tests for post_user_entitlement."""
+
+    @staticmethod
+    def test_failure_raises() -> None:
+        """An isSuccess=false result raises instead of returning None."""
+        vssps_call = get_vssps_api_call(get_session(pat=ACCESS_TOKEN), "myorg")
+        mock_response = _make_mock_response(
+            {"isSuccess": False, "errors": [{"key": 1, "value": "bad"}]}
+        )
+        request = TestAddUserEntitlement._make_request()
+        with (
+            patch.object(requests.Session, "request", return_value=mock_response),
+            pytest.raises(AzureDevOpsBadRequestError),
+        ):
+            post_user_entitlement(vssps_call, request)
 
     @staticmethod
     def _make_request() -> UserEntitlementCreateRequest:

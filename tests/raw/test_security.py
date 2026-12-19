@@ -11,7 +11,7 @@ import requests
 
 from pyado.raw._core import ApiCall
 from pyado.raw.core.security import (
-    AceEntry,
+    AccessControlEntry,
     delete_namespace_acl,
     get_identities_by_descriptor,
     get_identities_by_subject_descriptor,
@@ -212,7 +212,7 @@ class TestGetNamespaceAcl:
         with patch.object(requests.Session, "request", return_value=mock_resp):
             result = get_namespace_acl(api_call, _NS_ID, _TOKEN)
         assert len(result) == 1
-        assert isinstance(result[0], AceEntry)
+        assert isinstance(result[0], AccessControlEntry)
         assert result[0].descriptor == _DESCRIPTOR
         assert result[0].allow == 3
         assert result[0].deny == 0
@@ -289,7 +289,7 @@ class TestGetNamespaceAclInfo:
 class TestPostNamespaceAcl:
     @staticmethod
     def test_sends_two_requests_when_aces_present(api_call: ApiCall) -> None:
-        aces = [AceEntry(descriptor=_DESCRIPTOR, allow=3, deny=0)]
+        aces = [AccessControlEntry(descriptor=_DESCRIPTOR, allow=3, deny=0)]
         mock_resp = _make_mock_response(None)
         with patch.object(
             requests.Session, "request", return_value=mock_resp

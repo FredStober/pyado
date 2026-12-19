@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from pyado import raw
 from pyado.raw import (
-    AceEntry,
+    AccessControlEntry,
     NamespaceAcl,
     SecurityNamespaceInfo,
 )
@@ -89,7 +89,7 @@ class SecurityNamespace:
     def set_acl(
         self,
         token: str,
-        aces: list[AceEntry],
+        aces: list[AccessControlEntry],
         *,
         inherit_permissions: bool = True,
     ) -> None:

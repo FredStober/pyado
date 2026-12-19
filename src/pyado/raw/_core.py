@@ -49,6 +49,7 @@ from pyado.exceptions import (
 __all__ = [
     "UNSET",
     "AccessToken",
+    "AdoBaseModel",
     "AdoUrl",
     "ApiCall",
     "AzureDevOpsAuthError",

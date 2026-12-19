@@ -15,6 +15,8 @@ from datetime import UTC, datetime
 
 import pytest
 
+import pyado_agent
+import pyado_agent.protocol
 from pyado import raw
 from pyado.exceptions import AzureDevOpsConflictError, AzureDevOpsHttpError
 from tests.integration.raw._support import console
@@ -38,8 +40,8 @@ def _find_empty_pool(org_api_call: raw.ApiCall) -> raw.ApiCall:
 
 
 def _open_session(
-    agent_call: raw.ApiCall, registration: raw.AgentRegistration
-) -> raw.AgentSessionInfo:
+    agent_call: raw.ApiCall, registration: pyado_agent.AgentRegistration
+) -> pyado_agent.AgentSessionInfo:
     """Open a session, riding out the fresh agent's queue not existing yet.
 
     Returns:
@@ -48,7 +50,7 @@ def _open_session(
     time.sleep(_QUEUE_SETTLE_SECONDS)
     for _ in range(_OPEN_ATTEMPTS - 1):
         try:
-            return raw.post_agent_session(
+            return pyado_agent.post_agent_session(
                 agent_call,
                 agent_id=registration.id,
                 agent_name=registration.name,
@@ -56,7 +58,7 @@ def _open_session(
             )
         except (AzureDevOpsConflictError, AzureDevOpsHttpError):
             time.sleep(_RETRY_SECONDS)
-    return raw.post_agent_session(
+    return pyado_agent.post_agent_session(
         agent_call,
         agent_id=registration.id,
         agent_name=registration.name,
@@ -66,43 +68,43 @@ def _open_session(
 
 def test_agent_protocol_crypto_helpers() -> None:
     """Round-trip the key helpers and parse a minimal job message."""
-    key = raw.generate_agent_keypair()
-    assert raw.private_key_from_pem(raw.private_key_to_pem(key)).private_numbers() == (
-        key.private_numbers()
-    )
-    public = raw.make_agent_public_key(key)
+    key = pyado_agent.generate_agent_keypair()
+    assert pyado_agent.private_key_from_pem(
+        pyado_agent.private_key_to_pem(key)
+    ).private_numbers() == (key.private_numbers())
+    public = pyado_agent.make_agent_public_key(key)
     assert public.exponent
     assert public.modulus
-    assertion = raw.make_client_assertion(
+    assertion = pyado_agent.make_client_assertion(
         key, uuid.uuid4(), "https://example.invalid/token", now=datetime.now(UTC)
     )
     assert assertion.count(".") == 2
-    job = raw.parse_job_request(
+    job = pyado_agent.parse_job_request(
         '{"requestId": 1, "jobId": "00000000-0000-0000-0000-000000000001"}'
     )
     assert job.request_id == _ENVELOPE["requestId"]
     with pytest.raises(ValueError, match="not a valid job message"):
-        raw.parse_job_request("{}")
+        pyado_agent.parse_job_request("{}")
 
 
 def test_agent_protocol_session(org_api_call: raw.ApiCall) -> None:
     """Register an agent, open and poll a session, then clean everything up."""
     console.print("\n=== AGENT PROTOCOL ===")
     pool_call = _find_empty_pool(org_api_call)
-    key = raw.generate_agent_keypair()
-    registration = raw.post_agent(
+    key = pyado_agent.generate_agent_keypair()
+    registration = pyado_agent.post_agent(
         pool_call,
         name=f"pyado-it-proto-{uuid.uuid4().hex[:8]}",
         version=_VERSION,
         os_description="pyado integration test",
-        public_key=raw.make_agent_public_key(key),
+        public_key=pyado_agent.make_agent_public_key(key),
     )
     try:
         authorization = registration.authorization
         assert authorization is not None
         assert authorization.client_id is not None
         assert authorization.authorization_url is not None
-        token = raw.post_agent_access_token(
+        token = pyado_agent.post_agent_access_token(
             authorization.authorization_url.unicode_string(),
             authorization.client_id,
             key,
@@ -114,16 +116,16 @@ def test_agent_protocol_session(org_api_call: raw.ApiCall) -> None:
         try:
             wrapped = info.encryption_key
             if wrapped is not None and wrapped.encrypted:
-                assert raw.decrypt_session_key(key, wrapped.value)
-            message = raw.get_agent_message(agent_call, info.session_id)
+                assert pyado_agent.decrypt_session_key(key, wrapped.value)
+            message = pyado_agent.get_agent_message(agent_call, info.session_id)
             if message is not None:
                 if message.iv and message.body and wrapped is not None:
-                    aes_key = raw.decrypt_session_key(key, wrapped.value)
-                    raw.decrypt_message_body(aes_key, message.iv, message.body)
-                raw.delete_agent_message(
+                    aes_key = pyado_agent.decrypt_session_key(key, wrapped.value)
+                    pyado_agent.decrypt_message_body(aes_key, message.iv, message.body)
+                pyado_agent.delete_agent_message(
                     agent_call, info.session_id, message.message_id
                 )
         finally:
-            raw.delete_agent_session(agent_call, info.session_id)
+            pyado_agent.delete_agent_session(agent_call, info.session_id)
     finally:
-        raw.delete_agent(pool_call, registration.id)
+        pyado_agent.protocol.delete_agent(pool_call, registration.id)

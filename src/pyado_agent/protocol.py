@@ -38,8 +38,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from pydantic import ConfigDict, Field, ValidationError
 
-from pyado.raw._core import AdoBaseModel, AdoUrl, ApiCall, is_ado_url
-from pyado.raw.pipelines.agent import AgentId, AgentInfo
+from pyado.raw import AdoBaseModel, AdoUrl, AgentId, AgentInfo, ApiCall, is_ado_url
 
 __all__ = [
     "JOB_REQUEST_MESSAGE_TYPE",

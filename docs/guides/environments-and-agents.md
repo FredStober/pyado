@@ -157,7 +157,8 @@ queue = get_agent_queue(api, queue_id)
 
 #### Writing a self-hosted agent
 
-pyado covers the **agent protocol** (registration, authentication, the message
+The separate `pyado_agent` package (install with `pip install pyado[agent]`)
+covers the **agent protocol** (registration, authentication, the message
 long-poll, job lock and result) but not task execution: running the steps and
 reporting their progress is up to your code.  Progress goes through
 `TimelineSession` or the plan/timeline/log calls in `pyado.raw`.
@@ -173,7 +174,7 @@ sequenceDiagram
     participant Op as Operator (PAT)
     participant Ag as AgentSession / AgentJob
     participant ADO as Azure DevOps pool
-    Op->>ADO: pool.register_agent(name, key)
+    Op->>ADO: register_agent(pool, name, key)
     Note over Op,ADO: one time, keep the private key
     Ag->>ADO: AgentSession.open(pool, registration, key)
     loop iter_jobs() / iter_messages()
@@ -185,20 +186,26 @@ sequenceDiagram
         Ag->>ADO: job.finish(JobRequestResult)
     end
     Ag->>ADO: session closed on leaving the with block
-    Op->>ADO: pool.delete_agent(id)
+    Op->>ADO: delete_agent(pool, id)
 ```
 
 ```python
 from pathlib import Path
 
-from pyado import AgentSession, JobRequestResult
-from pyado.raw import generate_agent_keypair, private_key_from_pem, private_key_to_pem
+from pyado_agent import (
+    AgentSession,
+    JobRequestResult,
+    delete_agent,
+    generate_agent_keypair,
+    private_key_to_pem,
+    register_agent,
+)
 
 pool = org.get_agent_pool("my-self-hosted-pool")
 
 # One-time: register with a PAT that may manage the pool, keep the key.
 key = generate_agent_keypair()
-registration = pool.register_agent("my-agent", key, labels=["gpu"])
+registration = register_agent(pool, "my-agent", key, labels=["gpu"])
 Path("agent.pem").write_text(private_key_to_pem(key))
 # registration.id, registration.authorization.client_id: store them as well.
 
@@ -213,7 +220,7 @@ with AgentSession.open(pool, registration, key) as session:
             job.finish(JobRequestResult.FAILED)
             raise
 
-pool.delete_agent(registration.id)  # unregister
+delete_agent(pool, registration.id)  # unregister
 ```
 
 `job.message` exposes the typed key fields; everything else the server sends
@@ -222,7 +229,8 @@ Other message types (for example cancellation) are available through
 `session.iter_messages()`.
 
 :::{note}
-`cryptography` is a required dependency.
+`pyado_agent` needs the `cryptography` package, which is only installed with
+the `agent` extra: `pip install pyado[agent]`.
 :::
 
 ### Environment approvals
